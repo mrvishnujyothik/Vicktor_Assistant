@@ -15,7 +15,14 @@ class SileroVAD:
 
     def __init__(self):
         from openwakeword.vad import VAD
-        self._v = VAD()
+        try:
+            self._v = VAD()
+        except Exception as e:                       # fresh install: the Silero model file has not been downloaded yet
+            if "NO_SUCHFILE" not in str(e) and "doesn't exist" not in str(e) and not isinstance(e, (FileNotFoundError, OSError)):
+                raise
+            from openwakeword import utils
+            utils.download_models()                  # one-time download of openWakeWord's helper models (needs internet)
+            self._v = VAD()
 
     def __call__(self, frame_f32: np.ndarray) -> float:
         pcm = (np.clip(frame_f32, -1, 1) * 32767).astype(np.int16)

@@ -1,9 +1,10 @@
-.venv/
-__pycache__/
 *.pyc
 .env
 .pytest_cache/
+.venv
+.venv/
+__pycache__/
+apps/dashboard/dist/
+apps/dashboard/node_modules/
 data/
 node_modules/
-apps/dashboard/node_modules/
-apps/dashboard/dist/

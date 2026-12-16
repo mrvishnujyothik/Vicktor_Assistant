@@ -38,6 +38,8 @@ PROTECTED = (
 ALLOWED_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash(.venv/bin/pytest:*)", "Bash(git diff:*)",
                  "Bash(git status:*)", "Bash(git log:*)"]
 MAX_FILES, MAX_LINES = 20, 800
+SHARED = (".venv", "data/models")                    # symlinked into the workspace, never part of a change
+NEVER = (".venv", "node_modules", ".git", "data/")    # a change touching these is discarded outright
 
 SYSTEM = (
     "You are improving the code of Vicktor, a local voice assistant, on behalf of its owner. Work only inside the "
@@ -166,7 +168,7 @@ class SelfImprover:
         r = self._git("worktree", "add", "-q", "-b", branch, str(wt), "HEAD")
         if r.returncode != 0:
             return Outcome("failed", "I couldn't set up a safe workspace for that.")
-        self._link_shared(wt)
+        self._exclude_shared()
         keep = False
         try:
             base_tests = self._run_tests(wt)
@@ -178,7 +180,9 @@ class SelfImprover:
                     return Outcome("cancelled", "Stopped.", branch)
                 prompt = request if not failure else (
                     f"{request}\n\nYour previous attempt left the tests failing. Fix that. Test output:\n{failure}")
+                self._link_shared(wt)                                 # Claude may run the tests through .venv/bin/pytest
                 said = self._claude(prompt, wt)
+                self._unlink_shared(wt)                               # but the links are never part of what gets checked or committed
                 if said is None:
                     return Outcome("failed", "Claude Code didn't finish the change.", branch)
                 summary = said or summary
@@ -196,6 +200,8 @@ class SelfImprover:
             files, lines, deleted = self._changes(wt)
             if deleted:
                 return Outcome("failed", "The change deleted files, which I don't allow, so I discarded it.", branch, files=files)
+            if any(f == n.rstrip("/") or f.startswith(n) for f in files for n in NEVER):
+                return Outcome("failed", "The change touched the environment or private data, which I never allow, so I discarded it.", branch, files=files)
             if len(files) > MAX_FILES or lines > MAX_LINES:
                 return Outcome("failed", f"The change was too large ({len(files)} files, {lines} lines) to apply by itself, so I discarded it.", branch, files=files)
             held = [f for f in files if is_protected(f)]
@@ -324,11 +330,27 @@ class SelfImprover:
                 except OSError:
                     pass
 
-    def _cleanup_worktree(self, wt: Path) -> None:
-        for rel in (".venv", "data/models"):                         # drop symlinks first so nothing real is removed
+    def _unlink_shared(self, wt: Path) -> None:
+        for rel in SHARED:
             p = wt / rel
             if p.is_symlink():
                 p.unlink()
+
+    def _exclude_shared(self) -> None:
+        """Belt and braces: git itself must ignore the links (a trailing-slash .gitignore rule does not match a symlink)."""
+        try:
+            exc = Path(self._git("rev-parse", "--git-path", "info/exclude").stdout.strip())
+            exc = exc if exc.is_absolute() else self.repo / exc
+            exc.parent.mkdir(parents=True, exist_ok=True)
+            have = exc.read_text().splitlines() if exc.exists() else []
+            add = [n for n in SHARED if n not in have]
+            if add:
+                exc.write_text("\n".join(have + add) + "\n")
+        except OSError:
+            pass
+
+    def _cleanup_worktree(self, wt: Path) -> None:
+        self._unlink_shared(wt)                                      # drop symlinks first so nothing real is removed
         self._git("worktree", "remove", "--force", str(wt))
         shutil.rmtree(wt, ignore_errors=True)
         self._git("worktree", "prune")

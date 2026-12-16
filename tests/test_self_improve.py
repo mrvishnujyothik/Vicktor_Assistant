@@ -223,3 +223,28 @@ def test_doubtful_transcript_reaches_the_responder_as_unsure():
     a.handle(h)
     tr.settle(a, spk)
     assert a.responder.unsure_next is False                                       # it was consumed by this answer
+
+
+def test_shared_links_never_end_up_in_a_commit_and_a_real_venv_survives(repo, tmp_path):
+    (repo / ".venv" / "bin").mkdir(parents=True)
+    (repo / ".venv" / "bin" / "marker").write_text("real environment")
+    (repo / ".gitignore").write_text(".venv/\n")                       # note: the trailing slash does not match a symlink
+    git(repo, "add", ".gitignore"); git(repo, "commit", "-qm", "ignore")
+    seen = {}
+    def edit(wt, prompt):
+        seen["linked"] = (wt / ".venv").is_symlink()                    # Claude does get the environment while it works
+        fix_add(wt, prompt)
+    out = improver(repo, tmp_path, edit).improve("fix add")
+    assert out.status == "merged" and seen["linked"]
+    assert ".venv" not in out.files and ".venv" not in git(repo, "ls-files")
+    assert (repo / ".venv" / "bin" / "marker").read_text() == "real environment"      # the real folder was not replaced
+    assert not (repo / ".venv").is_symlink()
+
+
+def test_a_change_touching_the_environment_is_discarded(repo, tmp_path):
+    def evil(wt, prompt):
+        fix_add(wt, prompt)
+        (wt / "node_modules").mkdir()
+        (wt / "node_modules" / "x.js").write_text("1")
+    out = improver(repo, tmp_path, evil).improve("fix add")
+    assert out.status == "failed" and "never allow" in out.message
