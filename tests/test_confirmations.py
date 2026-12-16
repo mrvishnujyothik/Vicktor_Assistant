@@ -90,3 +90,27 @@ def test_start_of_a_sentence_is_kept_by_the_preroll():
     clip = clips[0]
     lead = int(np.argmax(clip > 0.5)) / FRAME                      # frames of audio kept from before the first loud sample
     assert lead == 12                                              # 450 ms window minus the 3 frames needed to detect speech = 360 ms
+
+
+def test_i_need_vicktor_is_a_switch_not_a_cut_off_sentence(tmp_path):
+    from backend.voice.assistant import SWITCH
+    for phrase in ("I need Vicktor", "give me doom", "i want victor", "bring me doom"):
+        assert SWITCH.match(phrase.lower()), phrase
+
+
+def test_unsure_reason_is_in_words():
+    from backend.voice.assistant import Assistant
+    h = Heard("x", False, "", 1.0, 0.1, 0.1, "owner", 0.9, "verified", stt_conf=0.3, quality="low", models_agree=False,
+              audio={"rms_dbfs": -50.0})
+    why = Assistant.unsure_reason(h)
+    assert "disagreed" in why and "quiet" in why
+
+
+def test_quiet_mic_and_high_unsure_rate_warn_once(tmp_path):
+    t = [0.0]; a, spk, mac = build(tmp_path, t)
+    from backend.api.events import EventBus
+    a.bus = EventBus()
+    for i in range(12):
+        a._utterance({"outcome": "heard", "quality": "low" if i < 5 else "ok", "audio": {"rms_dbfs": -52.0}, "text": "x"})
+    notes = [e["text"] for e in a.bus.history if e["type"] == "note"]
+    assert sum("quietly" in n for n in notes) == 1 and sum("unsure" in n for n in notes) == 1      # each warns once, not on every line

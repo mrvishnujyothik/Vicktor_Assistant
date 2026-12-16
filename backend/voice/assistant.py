@@ -34,6 +34,7 @@ STOP_WORDS = re.compile(r"^(stop|cancel|quiet|shut up|never ?mind|be quiet)\b")
 _NAME = r"(doom|doctor doom|dr doom|vicktor|victor|viktor|vista|vickter|jarvis)"
 SWITCH = re.compile(r"^(?:(?:please|let(?:'s| us|s)|can you|could you|i(?:'d| would) like to|i want to|i need to|now) )*"
                     r"(?:(?:switch|change|go|hand me over|hand over|swap) (?:me )?(?:over )?(?:back )?to|let me (?:talk|speak) (?:to|with)|"
+                    r"i (?:need|want)|give me|let me have|bring me|"
                     r"(?:talk|speak) (?:to|with)|put on|bring (?:in|up)|get me|call(?: in)?|activate|open|launch|start|use|summon|wake) "
                     r"(?:the |up )?" + _NAME + r"(?: mode| voice| assistant)?\b\s*(.*)$")
 TRAILING = re.compile(r"(\b(and|so|but|because|then|also|or|like|um|uh|well|plus|if|when|that|which|to|with|the|a|my|i)\s*)$")
@@ -122,6 +123,7 @@ class Assistant:
             responder.on_backup = self._backup_status
         self._brain_ok = True
         self.pending = None            # (Action, expires_at) awaiting a spoken yes/no
+        self._levels, self._warned, self._heard_n, self._unsure_n = [], {}, 0, 0
         self.confirm_min = float(am.config.get("confirm_min_score", 0.55))   # a yes to a risky action needs a stronger voice match than chat does
         self._refused: set = set()     # protected-app refusals already given this session
         self._last_denied = -1e9
@@ -140,6 +142,40 @@ class Assistant:
         if self.metrics is not None and info.get("outcome") == "heard" and info.get("latency_s") is not None:
             self.metrics.record("stt", float(info.get("stt_seconds", 0.0)))
         self._emit("utterance", value={k: v for k, v in info.items() if k != "text"} | {"text": redact(info.get("text", ""))})
+        self._watch_speech_health(info)
+
+    def _watch_speech_health(self, info: dict) -> None:
+        """Two gentle warnings from real numbers: your voice keeps arriving too quiet, and too many lines come out unsure."""
+        now = self.clock()
+        db = (info.get("audio") or {}).get("rms_dbfs")
+        if db is not None and info.get("outcome") in ("heard", "ignored", "rejected"):
+            self._levels.append(float(db))
+            self._levels = self._levels[-8:]
+            if len(self._levels) >= 8 and sorted(self._levels)[4] < -45 and now - self._warned.get("quiet", -1e9) > 300:
+                self._warned["quiet"] = now
+                self._emit("note", text="Your voice keeps arriving quietly (median under -45 dBFS). Move closer to the mic or raise its input level.", level="warn")
+        if info.get("outcome") == "heard":
+            self._heard_n += 1
+            self._unsure_n += 1 if info.get("quality") == "low" else 0
+            if self._heard_n >= 10 and self._unsure_n / self._heard_n > 0.20 and now - self._warned.get("unsure", -1e9) > 600:
+                self._warned["unsure"] = now
+                self._emit("note", text=f"{round(100 * self._unsure_n / self._heard_n)}% of what I heard this session was unsure ({self._unsure_n} of {self._heard_n}). "
+                                        "Check the room noise and the mic distance.", level="warn")
+
+    @staticmethod
+    def unsure_reason(h: Heard) -> str:
+        """Why a line was marked unsure, in words you can act on."""
+        why = []
+        if getattr(h, "models_agree", None) is False:
+            why.append("the two recognisers disagreed")
+        db = (getattr(h, "audio", None) or {}).get("rms_dbfs")
+        if db is not None and db < -42:
+            why.append(f"it was quiet ({db} dBFS)")
+        for r in getattr(h, "reasons", ()) or ():
+            why.append(str(r))
+        if not why:
+            why.append(f"low recogniser confidence ({round(getattr(h, 'stt_conf', 0.0), 2)})")
+        return "; ".join(why)
 
     def _heard(self, h: Heard, accepted: bool, reason: str = "") -> None:
         self._emit("heard", text=redact(h.text), woke=h.woke, speaker=h.speaker, score=h.speaker_score, status=h.speaker_status,
@@ -339,6 +375,8 @@ class Assistant:
             self._heard(h, False, "unclear")
             self._emit("note", text="Didn't catch that (weak voice match and unsure words), so I stayed quiet.", level="info")
             return
+        if doubtful and not h.typed:
+            self._emit("note", text=f"Not sure what I heard: {self.unsure_reason(h)}.", level="info")
         self._heard(h, True)
         if h.woke and h.persona and h.persona != self.persona_key:
             self.set_persona(h.persona)          # "Doom, ..." / "Vicktor, ..." picks the voice
