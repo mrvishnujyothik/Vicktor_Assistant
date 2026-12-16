@@ -1,36 +1,15 @@
-"""Conversation brain for Phase 3: instant local answers, Claude for everything else (if keyed)."""
+"""Conversation brain: instant local answers, Claude for everything else (if keyed), per persona."""
 from __future__ import annotations
 
 import datetime as dt
 import os
 import re
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable, Dict, List, Optional
 
-SYSTEM = ("You are Vicktor, a concise personal voice assistant. Your replies are spoken aloud: "
-          "use plain sentences, no markdown, no lists, at most three short sentences unless asked for more. "
-          "You cannot yet operate the computer or run code; say so if asked.")
+from .personas import BASE_SYSTEM, PERSONAS, Persona
 
-
-PERSONAS = {
-    "doom": {
-        "system": ("Speak as Vicktor in the manner of a ruthless, imperious, armoured monarch-scientist: "
-                   "regal, menacing, theatrical, supremely confident. Refer to yourself as 'Doom' in the third "
-                   "person, address the user as 'you' or occasionally 'my subject'. Stay genuinely helpful and "
-                   "accurate; never be abusive or demeaning toward the user, and stay in character without "
-                   "adding stage directions."),
-        "empty": "Doom is listening. Speak.",
-        "time": "Doom permits you to know the hour. It is {t}.",
-        "date": "Mark it well. Today is {d}.",
-        "hello": "Doom acknowledges you. State your purpose.",
-        "how": "Doom is always at full strength. What is your request?",
-        "who": "I am Vicktor. Doom. Your servant in name, your master in intellect.",
-        "thanks": "Gratitude is noted. Doom is generous.",
-        "nokey": "Doom hears you, but without the Claude key, Doom's reach is limited to simple matters.",
-        "ready": "Doom is ready.",
-        "sleep": "Very well. Summon Doom when you require him.",
-    },
-}
+SYSTEM = BASE_SYSTEM
 
 
 def load_env(path: Optional[Path] = None) -> None:
@@ -45,10 +24,13 @@ def load_env(path: Optional[Path] = None) -> None:
 
 class Responder:
     def __init__(self, model: str = "claude-haiku-5-5", client=None, now: Callable = dt.datetime.now,
-                 persona: Optional[str] = None):
+                 persona: Optional[str] = None, persona_models: Optional[Dict[str, str]] = None,
+                 address_as: Optional[str] = None):
         self.model, self.now = model, now
-        self.persona = PERSONAS.get(persona or "")
-        self.history: List[dict] = []  # short-term context for follow-ups
+        self.persona_models = persona_models or {}
+        self.address_as = address_as
+        self.persona: Optional[Persona] = PERSONAS.get(persona or "")
+        self.history: List[dict] = []  # shared across personas so follow-ups survive a switch
         self.client = client
         if self.client is None and os.environ.get("ANTHROPIC_API_KEY"):
             import anthropic
@@ -58,8 +40,12 @@ class Responder:
     def uses_claude(self) -> bool:
         return self.client is not None
 
+    def set_persona(self, key: Optional[str]) -> None:
+        self.persona = PERSONAS.get(key or "")
+
     def phrase(self, key: str, default: str, **kw) -> str:
-        return (self.persona[key] if self.persona and key in self.persona else default).format(**kw)
+        p = self.persona
+        return (p.phrases[key] if p and key in p.phrases else default).format(**kw)
 
     def local(self, text: str) -> Optional[str]:
         t = re.sub(r"[^\w\s']", " ", text.lower()).strip()
@@ -90,10 +76,14 @@ class Responder:
         return ans
 
     def _claude(self, text: str) -> str:
+        p = self.persona
+        model = (self.persona_models.get(p.key) if p else None) or (p.model if p and p.model else self.model)
+        system = p.system if p else SYSTEM
+        if self.address_as:
+            system += f" Address the user as '{self.address_as}'."
         try:
             msg = self.client.messages.create(
-                model=self.model, max_tokens=300,
-                system=SYSTEM + (" " + self.persona["system"] if self.persona else ""),
+                model=model, max_tokens=p.max_tokens if p else 300, system=system,
                 messages=self.history + [{"role": "user", "content": text}])
             return "".join(b.text for b in msg.content if getattr(b, "type", "") == "text").strip() or "Sorry, I have no answer."
         except Exception as e:

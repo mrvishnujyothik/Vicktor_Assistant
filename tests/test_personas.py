@@ -1,0 +1,126 @@
+import shutil
+
+import numpy as np
+import pytest
+
+from backend.intelligence.personas import DOOM, PERSONAS, VICKTOR
+from backend.intelligence.response_generator import Responder
+from backend.voice.assistant import Assistant
+from backend.voice.audio_manager import AudioManager
+from backend.voice.listener import Heard
+from backend.voice.wake_word import match_persona
+from tests.test_audio import CFG, EMEET, FakeSD, TR
+from tests.test_phase3 import FakeClaude, NOW
+
+
+@pytest.mark.parametrize("text,key,cmd", [
+    ("Vicktor, what time is it", "vicktor", "what time is it"),
+    ("Doom, analyse this project", "doom", "analyse this project"),
+    ("Hey Doom explain DNS", "doom", "explain dns"),
+    ("Doctor Doom what is my schedule", "doom", "what is my schedule"),
+    ("Dr. Doom switch to vicktor", "doom", "switch to vicktor"),
+    ("Victor open Claude", "vicktor", "open claude"),
+])
+def test_match_persona_positive(text, key, cmd):
+    m = match_persona(text)
+    assert m is not None and m[2] == key and m[0] == cmd
+
+
+@pytest.mark.parametrize("text", ["", "room temperature please", "the doom of rome", "what time is it"])
+def test_match_persona_negative(text):
+    assert match_persona(text) is None
+
+
+def test_doom_is_enhanced_brain_and_vicktor_is_not():
+    assert DOOM.model == "claude-opus-5-5" and DOOM.max_tokens > VICKTOR.max_tokens
+    c = FakeClaude()
+    r = Responder(client=c, now=NOW, persona="vicktor", persona_models=None)
+    r.reply("why is the sky blue")
+    r.set_persona("doom")
+    r.reply("and at sunset")
+    assert c.calls[0]["model"] == "claude-haiku-5-5" and c.calls[0]["max_tokens"] == 300
+    assert c.calls[1]["model"] == "claude-opus-5-5" and c.calls[1]["max_tokens"] == 700
+    assert "Doom" in c.calls[1]["system"] and "Doom" not in c.calls[0]["system"]
+    assert c.calls[1]["messages"][0]["content"] == "why is the sky blue"  # context survives the switch
+
+
+def test_model_override_and_address_as():
+    c = FakeClaude()
+    r = Responder(client=c, now=NOW, persona="doom", persona_models={"doom": "claude-sonnet-5-5"}, address_as="sir")
+    r.reply("explain relativity")
+    assert c.calls[0]["model"] == "claude-sonnet-5-5" and "sir" in c.calls[0]["system"]
+
+
+def test_persona_phrases_complete():
+    keys = set(VICKTOR.phrases)
+    assert keys == set(DOOM.phrases) and {"time", "date", "ready", "sleep", "nokey"} <= keys
+    assert Responder(client=None, now=NOW, persona="vicktor").local("what time is it") == "Certainly. It's 3:05 PM."
+
+
+class Spk:
+    is_speaking = False
+
+    def __init__(self): self.said, self.persona = [], None
+    def say(self, t, block=False): self.said.append((self.persona.key if self.persona else None, t))
+    def stop(self): pass
+    def set_persona(self, p): self.persona = p
+
+
+def asst():
+    am = AudioManager(dict(CFG, follow_up_window_s=8), FakeSD(EMEET), transports=TR)
+    spk = Spk()
+    r = Responder(client=None, now=NOW, persona="vicktor")
+    a = Assistant(am, None, None, spk, r, match_persona, clock=lambda: 0.0, log=lambda *x: None)
+    spk.set_persona(PERSONAS["vicktor"])
+    return a, spk
+
+
+def H(text):
+    m = match_persona(text)
+    return Heard(text, m is not None, m[0] if m else "", m[1] if m else 0.0, 0.1, 0.1, persona=m[2] if m else None)
+
+
+def test_wake_name_selects_voice_and_wording():
+    a, spk = asst()
+    a.handle(H("Vicktor what time is it"))
+    a.handle(H("Doom what time is it"))
+    a.handle(H("Vicktor what time is it"))
+    assert spk.said == [("vicktor", "Certainly. It's 3:05 PM."),
+                        ("doom", "Doom permits you to know the hour. It is 3:05 PM."),
+                        ("vicktor", "Certainly. It's 3:05 PM.")]
+
+
+def test_followup_stays_in_current_persona_and_switch_command():
+    a, spk = asst()
+    a.handle(H("Doom hello"))
+    a.handle(H("what is the date"))                 # follow-up, no wake word -> still Doom
+    assert [k for k, _ in spk.said] == ["doom", "doom"]
+    a.handle(H("Doom switch to vicktor"))
+    assert spk.said[-1] == ("vicktor", "Vicktor online. All systems nominal.")
+    a.handle(H("Vicktor switch to Doom mode"))
+    assert spk.said[-1] == ("doom", "Doom is ready.")
+
+
+def f0(y, sr):
+    y = y[: int(sr * 1.2)] - np.mean(y[: int(sr * 1.2)])
+    ac = np.correlate(y, y, "full")[len(y) - 1:]
+    lo, hi = int(sr / 400), int(sr / 60)
+    return sr / (lo + int(np.argmax(ac[lo:hi])))
+
+
+@pytest.mark.skipif(shutil.which("say") is None, reason="needs macOS say")
+def test_real_voices_are_distinct_and_doom_is_deeper():
+    from backend.voice.text_to_speech import Speaker, _default_synth
+    sr = 22050
+    am = AudioManager(CFG, FakeSD(EMEET), transports=TR)
+    sp = Speaker(am)
+    out = {}
+    for key in ("vicktor", "doom"):
+        sp.set_persona(PERSONAS[key])
+        voice, rate = sp._voice()
+        out[key] = sp.synth("Good evening. All systems are running smoothly and ready for your command.",
+                            voice, rate, sr, **sp._fx())
+        assert len(out[key]) > sr and np.abs(out[key]).max() > 0.3 and np.abs(out[key]).max() <= 0.91
+    print("F0 vicktor %.0f Hz  doom %.0f Hz" % (f0(out["vicktor"], sr), f0(out["doom"], sr)))
+    assert f0(out["doom"], sr) < 0.9 * f0(out["vicktor"], sr)
+    assert not np.allclose(out["vicktor"][:sr], out["doom"][:sr])

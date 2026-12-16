@@ -9,6 +9,7 @@ from typing import Callable, Optional
 from .listener import Heard, Listener
 
 STOP_WORDS = re.compile(r"^(stop|cancel|quiet|shut up|never ?mind|be quiet)\b")
+SWITCH = re.compile(r"^(?:please )?(?:switch|change|go) (?:over )?to (?:the )?(?:(doom)|(vicktor|jarvis))(?: mode| voice)?\b")
 SLEEP_WORDS = re.compile(r"\b(that'?s all|goodbye|good bye|go to sleep)\b")
 
 
@@ -22,6 +23,7 @@ class Assistant:
         self.barge_in = bool(am.config.get("barge_in", False))
         self.active_until = 0.0
         self._resume_at = 0.0
+        self.persona_key = getattr(responder.persona, "key", None)
         self.listener = Listener(am, stt, vad, self.handle, match, muted=self._muted,
                                  on_speech_start=self._speech_started,
                                  verify=verifier.verify if verifier else None)
@@ -39,6 +41,15 @@ class Assistant:
             self.speaker.stop()
             self.log("(interrupted)")
 
+    def set_persona(self, key: str) -> None:
+        """Swap voice + wording + brain together (e.g. 'Doom' enhanced mode vs 'Vicktor')."""
+        from backend.intelligence.personas import PERSONAS
+        self.persona_key = key
+        self.responder.set_persona(key)
+        if hasattr(self.speaker, "set_persona"):
+            self.speaker.set_persona(PERSONAS.get(key))
+        self.log(f"[persona: {key}]")
+
     def handle(self, h: Heard) -> None:
         now = self.clock()
         in_conversation = now < self.active_until
@@ -54,6 +65,14 @@ class Assistant:
             if not (STOP_WORDS.match(command.strip().lower()) and h.speaker_status in ("too_short", "uncertain")):
                 self.log(f"voice not recognised ({h.speaker_status}, score {h.speaker_score}); ignoring: {h.text!r}")
                 return
+        if h.woke and h.persona and h.persona != self.persona_key:
+            self.set_persona(h.persona)          # "Doom, ..." / "Vicktor, ..." picks the voice
+        sw = SWITCH.match(command.strip().lower())
+        if sw:
+            self.set_persona("doom" if sw.group(1) else "vicktor")
+            self.active_until = self.clock() + self.follow_window
+            self._speak(self.responder.phrase("ready", "Ready."))
+            return
         self.log(f"you ({h.speaker or 'unverified'}): {command or '(wake word only)'}")
         if STOP_WORDS.match(command.strip().lower()):
             self.speaker.stop()

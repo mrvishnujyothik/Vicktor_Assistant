@@ -13,7 +13,8 @@ from backend.voice.speaker_identity import ProfileStore, SpeakerEncoder, Speaker
 from backend.voice.speech_to_text import WhisperSTT  # noqa: E402
 from backend.voice.text_to_speech import Speaker  # noqa: E402
 from backend.voice.vad import SileroVAD  # noqa: E402
-from backend.voice.wake_word import match_wake_word  # noqa: E402
+from backend.intelligence.personas import PERSONAS
+from backend.voice.wake_word import match_persona  # noqa: E402
 
 
 def main():
@@ -26,9 +27,14 @@ def main():
     am = AudioManager()
     if a.barge_in:
         am.config["barge_in"] = True
-    resp = Responder(am.config.get("claude_model", "claude-haiku-5-5"), persona=am.config.get("persona"))
+    start = am.config.get("default_persona", "vicktor")
+    resp = Responder(am.config.get("claude_model", "claude-haiku-5-5"), persona=start,
+                     persona_models={"doom": am.config["doom_model"]} if am.config.get("doom_model") else None,
+                     address_as=am.config.get("address_as"))
     print(f"Mic: {am.input_device().name} | Speaker: {am.output_device().name} | "
           f"Brain: {'Claude' if resp.uses_claude else 'local rules (set ANTHROPIC_API_KEY in .env for Claude)'}")
+    speaker = Speaker(am)
+    speaker.set_persona(PERSONAS[start])
     verifier = None
     prof = ProfileStore(get_fernet()).load(am.config.get("speaker_profile", "owner"))
     if prof and am.config.get("speaker_gate", True) and not a.no_voice_gate:
@@ -36,9 +42,9 @@ def main():
         print(f"Voice gate ON: only '{prof.name}' can command Vicktor.")
     else:
         print("Voice gate OFF (no enrolled profile - run scripts/enroll.py).")
-    asst = Assistant(am, WhisperSTT(a.model), SileroVAD(), Speaker(am), resp, match_wake_word, verifier=verifier)
+    asst = Assistant(am, WhisperSTT(a.model), SileroVAD(), speaker, resp, match_persona, verifier=verifier)
     asst.speaker.say(resp.phrase("ready", "Vicktor is ready."))
-    print("Ready. Say: 'Vicktor, what time is it?'")
+    print("Ready. 'Vicktor, ...' = Jarvis-style voice | 'Doom, ...' = enhanced assistant, Doom voice")
     try:
         asst.run()
     except KeyboardInterrupt:

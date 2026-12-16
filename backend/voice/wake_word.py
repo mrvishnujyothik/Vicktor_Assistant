@@ -30,3 +30,31 @@ def match_wake_word(text: str, threshold: float = 0.75) -> Optional[Tuple[str, f
         if score >= threshold:
             return " ".join(words[start + n:]), round(score, 2)
     return None
+
+
+# --- multi-persona wake words -------------------------------------------------
+_TITLES = {"doctor", "dr"}
+_NAMES = {
+    "vicktor": (ALIASES, 0.75),
+    "doom": ({"doom", "doon", "doomed", "dune"}, 0.85),   # short word -> stricter fuzzy match
+}
+
+
+def match_persona(text: str):
+    """Return (command_remainder, score, persona_key) if the utterance starts with a persona's name
+    ('Vicktor', 'Doom', 'Doctor Doom'), optionally after 'hey/ok'; else None."""
+    words = _PUNCT.sub(" ", text.lower()).split()
+    if not words:
+        return None
+    start = 1 if words[0] in {"hey", "hi", "ok", "okay", "hello"} and len(words) > 1 else 0
+    if len(words) > start + 1 and words[start] in _TITLES:
+        start += 1
+    for key, (aliases, th) in _NAMES.items():
+        for n in (1, 2):
+            cand = "".join(words[start:start + n])
+            if not cand:
+                continue
+            score = 1.0 if cand in aliases else _sim(cand, key)
+            if score >= th:
+                return " ".join(words[start + n:]), round(score, 2), key
+    return None

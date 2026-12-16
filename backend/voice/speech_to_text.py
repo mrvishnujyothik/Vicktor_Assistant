@@ -25,6 +25,6 @@ class WhisperSTT:
         segs, info = self.model.transcribe(
             audio.astype(np.float32), language=self.language, beam_size=1,
             vad_filter=False, condition_on_previous_text=False,
-            initial_prompt="Vicktor, open Claude Code.")  # biases spelling of the wake word
+            initial_prompt="Vicktor, open Claude Code. Doom, analyse this.")  # biases spelling of the wake word
         text = " ".join(s.text.strip() for s in segs).strip()
         return Transcript(text, info.language, time.time() - t0)

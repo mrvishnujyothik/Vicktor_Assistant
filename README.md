@@ -43,9 +43,13 @@ cp .env.example .env   # optional: add ANTHROPIC_API_KEY for open-ended answers
 .venv/bin/python scripts/enroll.py --status   # / --delete
 .venv/bin/python scripts/assistant.py         # voice gate turns on automatically once enrolled
 ```
-Voice persona: `tts_voice`, `tts_pitch`, `tts_effect: doom` and `persona: doom` in the config give Vicktor a
-deep, armoured, throne-room voice and imperious wording (a stylised villain voice, not a clone of any actor).
-Set `tts_effect: null`, `persona: null`, `tts_pitch: 1.0` for the normal voice. Preview: `scripts/voice_demo.py`.
+**Two personas, two voices** (stylised, built from macOS voices + DSP — not clones of any actor or film):
+- `Vicktor, ...` — Jarvis-style British AI butler: clean, precise, dry. Uses `claude_model` (fast).
+- `Doom, ...` (or `Doctor Doom, ...`) — the *enhanced* assistant: deep armoured villain voice, bigger model
+  (`claude-opus-5-5`), longer, more analytical answers, in-character wording.
+Say the name to pick one, or say "switch to Doom" / "switch to Vicktor". Follow-ups keep the current voice and
+the conversation context carries across switches. Preview both: `.venv/bin/python scripts/voice_demo.py`.
+Tune voices in `backend/intelligence/personas.py`; `default_persona`, `address_as`, `doom_model` are in the config.
 
 Wake word note: "Vicktor" has no pretrained openWakeWord model, so Phase 2 detects it by VAD -> Whisper ->
 fuzzy match (~0.3 s STT on M4). A dedicated trained model can replace this later.

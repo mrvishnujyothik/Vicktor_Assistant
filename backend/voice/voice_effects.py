@@ -49,3 +49,19 @@ def synth_with_effect(text, voice, rate, sr, effect=None, pitch=1.0):
     if pitch != 1.0:
         y = resample(y, 1.0 / pitch)
     return EFFECTS[effect](y, sr) if effect else y
+
+
+def jarvis(x: np.ndarray, sr: int) -> np.ndarray:
+    """Clean 'AI butler' polish: a touch of air, a short precise room, no grit."""
+    low = np.convolve(x, np.ones(12) / 12, mode="same")
+    y = x + 0.30 * (x - low)                     # gentle high-frequency presence
+    out = y.copy()
+    for ms, g in ((18, 0.12), (41, 0.08), (73, 0.05)):   # tight early reflections
+        d = int(sr * ms / 1000)
+        out[d:] += g * y[:-d]
+    out = np.tanh(1.1 * out)
+    out = np.concatenate([out, np.zeros(int(0.12 * sr), np.float32)])
+    return (0.9 * out / (np.abs(out).max() + 1e-9)).astype(np.float32)
+
+
+EFFECTS["jarvis"] = jarvis

@@ -51,11 +51,22 @@ class Speaker:
         self._stop = threading.Event()
         self._speaking = threading.Event()
         self._thread: Optional[threading.Thread] = None
+        self.persona = None  # a Persona overrides the voice settings in the config
+
+    def set_persona(self, persona) -> None:
+        self.persona = persona
+
+    def _voice(self):
+        c, p = self.am.config, self.persona
+        voice = p.voice if p else c.get("tts_voice")
+        rate = p.rate if p else int(c.get("tts_rate_wpm", 185))
+        return voice, rate
 
     def _fx(self) -> dict:
-        c = self.am.config
-        return {"effect": c.get("tts_effect"), "pitch": float(c.get("tts_pitch", 1.0))} \
-            if (c.get("tts_effect") or c.get("tts_pitch")) else {}
+        c, p = self.am.config, self.persona
+        effect = p.effect if p else c.get("tts_effect")
+        pitch = p.pitch if p else float(c.get("tts_pitch", 1.0))
+        return {"effect": effect, "pitch": pitch} if (effect or pitch != 1.0) else {}
 
     @property
     def is_speaking(self) -> bool:
@@ -76,8 +87,8 @@ class Speaker:
             for sent in split_sentences(text):
                 if self._stop.is_set():
                     break
-                audio = self.synth(sent, cfg.get("tts_voice"), int(cfg.get("tts_rate_wpm", 185)), self.sr,
-                                   **self._fx())
+                voice, rate = self._voice()
+                audio = self.synth(sent, voice, rate, self.sr, **self._fx())
                 if self._stop.is_set():
                     break
                 dev = self.am.output_device()
