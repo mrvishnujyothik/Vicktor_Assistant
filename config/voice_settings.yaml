@@ -18,7 +18,7 @@ block_ms: 30
 # Voices are per persona (backend/intelligence/personas.py). Say "Vicktor, ..." for the Jarvis-style
 # butler voice, "Doom, ..." for the enhanced assistant with the Doom voice, or "switch to Doom".
 default_persona: vicktor     # vicktor | doom
-address_as: null             # e.g. "sir" / "boss" — how Claude addresses you
+address_as: "Master Vishnu"   # how both assistants address you
 accent: false                # true = Doom uses a Russian macOS voice (accented, but more robotic); false = natural neural voice
 doom_model: null             # null = claude-opus-5-5; Vicktor uses claude_model below
 # Fallback voice when no persona is active:
@@ -33,3 +33,6 @@ claude_model: claude-haiku-5-5   # used only when ANTHROPIC_API_KEY is set
 speaker_profile: "owner"
 speaker_threshold: 0.45      # cosine score to accept; 0.35-0.45 = "uncertain" (ignored)
 speaker_gate: true           # if a profile exists, only that voice can command Vicktor
+
+# --- Phase 7: Mac control (voice -> allowlisted actions only; risky ones need a spoken yes) ---
+projects: {}                 # extra Claude Code projects, e.g. {api: ~/code/api}; this repo is always approved

@@ -6,6 +6,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend.intelligence.response_generator import Responder, load_env  # noqa: E402
+from backend.automation.mac_controller import MacController  # noqa: E402
+from backend.security.audit_logger import AuditLog  # noqa: E402
 from backend.voice.assistant import Assistant  # noqa: E402
 from backend.voice.audio_manager import AudioManager  # noqa: E402
 from backend.security.secrets_manager import get_fernet  # noqa: E402
@@ -21,6 +23,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--model", default="base.en", help="Whisper model")
     p.add_argument("--barge-in", action="store_true", help="let speech interrupt Vicktor")
+    p.add_argument("--no-automation", action="store_true", help="conversation only; no Mac control")
     p.add_argument("--no-voice-gate", action="store_true", help="skip speaker verification")
     a = p.parse_args()
     load_env()
@@ -33,6 +36,8 @@ def main():
                      address_as=am.config.get("address_as"))
     print(f"Mic: {am.input_device().name} | Speaker: {am.output_device().name} | "
           f"Brain: {'Claude' if resp.uses_claude else 'local rules (set ANTHROPIC_API_KEY in .env for Claude)'}")
+    root = Path(__file__).resolve().parents[1]
+    mac = MacController(projects={"vicktor": str(root), **(am.config.get("projects") or {})})
     speaker = Speaker(am)
     speaker.set_persona(PERSONAS[start])
     verifier = None
@@ -42,7 +47,8 @@ def main():
         print(f"Voice gate ON: only '{prof.name}' can command Vicktor.")
     else:
         print("Voice gate OFF (no enrolled profile - run scripts/enroll.py).")
-    asst = Assistant(am, WhisperSTT(a.model), SileroVAD(), speaker, resp, match_persona, verifier=verifier)
+    asst = Assistant(am, WhisperSTT(a.model), SileroVAD(), speaker, resp, match_persona, verifier=verifier,
+                     automation=None if a.no_automation else mac, audit=AuditLog())
     asst.speaker.say(resp.phrase("ready", "Vicktor is ready."))
     print("Ready. 'Vicktor, ...' = Jarvis-style voice | 'Doom, ...' = enhanced assistant, Doom voice")
     try:

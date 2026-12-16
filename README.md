@@ -70,3 +70,15 @@ Devices: by default Vicktor follows whatever macOS has selected. Pin devices in
 `config/voice_settings.yaml` (`input_device`, `output_device`, or a `preferred_devices` list such as
 `["AirPods", "EMEET"]`). `listen.py --input "AirPods Pro"` overrides for one run. The listener re-opens
 the mic automatically when you connect/disconnect a device or change the default input.
+
+## Voice control of your Mac (Phase 7, allowlisted)
+Both assistants address you as **Master Vishnu** (`address_as` in the config) and act only on your enrolled voice.
+Safe actions run at once; risky ones ask for a spoken yes/no first. There is no path from speech to an arbitrary
+shell command, and every action is logged to `data/audit.log`.
+- Apps: "open Safari", "close Notes" (asks first; Finder/Terminal/Claude are protected)
+- Sound & screen: "volume up", "set volume to 30", "mute", "take a screenshot", "lock the screen" (asks first)
+- Web & folders: "search for ...", "open github.com", "open my downloads folder"
+- Files: "create a folder called X on the desktop", "take a note saying ..." (approved folders only)
+- Claude Code: "open Claude Code in vicktor" (asks first; approved projects only, see `projects:` in the config)
+- Info: "what's the battery", "system status"; "emergency stop" halts everything.
+Run both personas at once: `scripts/enroll.py` once, then `scripts/assistant.py` ("Vicktor, ..." / "Doom, ...").

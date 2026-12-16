@@ -1,0 +1,94 @@
+"""Turn a spoken command into one *allowlisted* action. There is no path from speech to an
+arbitrary shell command: every action is a fixed template with sanitised parameters."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Optional
+
+SAFE, CONFIRM = "safe", "confirm"          # CONFIRM = spoken yes/no before doing it
+_PUNCT = re.compile(r"[^\w\s.:/'&@+-]")
+FOLDERS = ("downloads", "documents", "desktop", "pictures", "movies", "music", "home")
+
+
+@dataclass
+class Action:
+    kind: str
+    risk: str = SAFE
+    params: dict = field(default_factory=dict)
+    describe: str = ""
+
+
+def clean(text: str) -> str:
+    return re.sub(r"\s+", " ", _PUNCT.sub(" ", text.lower())).strip()
+
+
+NUM = {"zero": 0, "ten": 10, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
+       "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100, "full": 100, "half": 50}
+
+
+def _number(s: str) -> Optional[int]:
+    m = re.search(r"\b(\d{1,3})\b", s)
+    if m:
+        return max(0, min(100, int(m.group(1))))
+    for w, v in NUM.items():
+        if re.search(rf"\b{w}\b", s):
+            return v
+    return None
+
+
+def parse(text: str) -> Optional[Action]:
+    t = clean(text)
+    if not t:
+        return None
+    if re.match(r"^(emergency stop|stop everything|abort)\b", t):
+        return Action("emergency_stop", SAFE, describe="stopping everything")
+    if re.search(r"\b(take|capture|grab) (a |the )?screenshot\b|\bscreenshot\b", t):
+        return Action("screenshot", SAFE, describe="taking a screenshot")
+    if re.search(r"\bunmute\b", t):
+        return Action("volume", SAFE, {"mute": False}, "unmuting")
+    if re.search(r"\bmute\b", t):
+        return Action("volume", SAFE, {"mute": True}, "muting")
+    if re.search(r"\bvolume\b|\bturn (it|the sound) (up|down)\b|\b(louder|quieter)\b", t):
+        n = _number(t)
+        if n is not None and re.search(r"\b(set|to|at)\b", t):
+            return Action("volume", SAFE, {"level": n}, f"setting volume to {n} percent")
+        if re.search(r"\b(up|louder|increase|raise)\b", t):
+            return Action("volume", SAFE, {"delta": 12}, "turning the volume up")
+        if re.search(r"\b(down|quieter|lower|decrease|reduce)\b", t):
+            return Action("volume", SAFE, {"delta": -12}, "turning the volume down")
+    if re.search(r"\b(battery|system status|how is (the|my) (mac|computer))\b", t):
+        return Action("status", SAFE, describe="checking the system")
+    if re.match(r"^(lock|lock down) (the |my )?(screen|mac|computer)\b", t):
+        return Action("lock", CONFIRM, describe="lock the screen")
+    m = re.match(r"^(?:open|start|launch|run) claude code(?: (?:in|for|on) (?:the |my )?(.+?))?(?: project)?$", t)
+    if m:
+        return Action("claude_code", CONFIRM, {"project": (m.group(1) or "").strip()},
+                      f"start Claude Code{' in ' + m.group(1) if m.group(1) else ''}")
+    m = re.match(r"^(?:search|google|look up|search for|search google for|search the web for) (?:for )?(.+)$", t)
+    if m:
+        return Action("web_search", SAFE, {"query": m.group(1)}, f"searching for {m.group(1)}")
+    m = re.match(r"^(?:open|go to|visit|browse to) (?:the )?(?:website |site |page )?((?:https?://)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/\S*)?)$", t)
+    if m:
+        return Action("open_url", SAFE, {"url": m.group(1)}, f"opening {m.group(1)}")
+    m = re.match(r"^(?:open|show) (?:my |the )?(" + "|".join(FOLDERS) + r")(?: folder)?$", t)
+    if m:
+        return Action("open_folder", SAFE, {"folder": m.group(1)}, f"opening {m.group(1)}")
+    m = re.match(r"^(?:create|make|add) (?:a |an )?(?:new )?folder (?:called |named )?(.+?)(?: (?:on|in) (?:my |the )?(desktop|documents|downloads))?$", t)
+    if m:
+        return Action("create_folder", SAFE, {"name": m.group(1), "where": m.group(2) or "documents"},
+                      f"creating folder {m.group(1)}")
+    m = re.match(r"^(?:take|create|make|write|add) (?:a |me a )?(?:new )?note(?: (?:that says|saying|called|about|to say)|:)? ?(.*)$", t)
+    if m:
+        return Action("note", SAFE, {"text": m.group(1)}, "saving a note")
+    m = re.match(r"^(?:close|quit|exit|kill) (?:the )?(.+?)(?: app| application)?$", t)
+    if m and m.group(1) not in ("it", "this", "that"):
+        return Action("quit_app", CONFIRM, {"app": m.group(1)}, f"quit {m.group(1)}")
+    m = re.match(r"^(?:open|launch|start|switch to|bring up|go to) (?:the )?(.+?)(?: app| application)?$", t)
+    if m:
+        return Action("open_app", SAFE, {"app": m.group(1)}, f"opening {m.group(1)}")
+    return None
+
+
+YES = re.compile(r"^(yes|yeah|yep|sure|confirm|confirmed|do it|go ahead|proceed|affirmative|please do|okay|ok)\b")
+NO = re.compile(r"^(no|nope|cancel|don'?t|do not|negative|stop|abort|never ?mind)\b")

@@ -45,6 +45,8 @@ class Responder:
 
     def phrase(self, key: str, default: str, **kw) -> str:
         p = self.persona
+        a = f", {self.address_as}" if self.address_as else ""     # {a} = ", Master Vishnu" (or nothing)
+        kw.setdefault("a", a)
         return (p.phrases[key] if p and key in p.phrases else default).format(**kw)
 
     def local(self, text: str) -> Optional[str]:

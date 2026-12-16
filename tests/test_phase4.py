@@ -79,7 +79,8 @@ def H(text, woke, cmd, spk, status):
 def test_gate_blocks_unknown_voice_but_allows_owner():
     a, spk = gated_asst()
     a.handle(H("Vicktor what time is it", True, "what time is it", None, "unknown"))
-    assert spk.said == []
+    assert spk.said == ["I don't recognise that voice, so I won't act on it."] or "recognise" in spk.said[0]
+    spk.said.clear()
     a.handle(H("Vicktor what time is it", True, "what time is it", "owner", "verified"))
     assert spk.said == ["It's 3:05 PM."]
 
