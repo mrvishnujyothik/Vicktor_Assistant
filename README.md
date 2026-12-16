@@ -1,10 +1,11 @@
 # Vicktor AI
 
-Local-first personal voice assistant for Mac mini M4 + EMEET OfficeCore M1A.
+Local-first personal voice assistant for macOS. Works with any audio device: built-in mic/speakers,
+USB mics and speakerphones, Bluetooth headsets, and monitor (HDMI/DisplayPort) speakers.
 
 ## Status
-- **Phase 1 — EMEET audio foundation: implemented** (device detection, input/output selection,
-  hot-plug watch, mic/speaker/echo diagnostics).
+- **Phase 1 — audio foundation: implemented** (device detection with transport type, independent
+  input/output selection, hot-plug watch, mic/speaker/echo diagnostics).
 - **Phase 2 — VAD + speech-to-text + wake word: implemented** (Silero VAD segmenter, local
   faster-whisper, fuzzy "Vicktor" matching on transcripts; live demo `scripts/listen.py`).
 - Phases 3–11 (wake word, STT, TTS, speaker ID, mood, Claude Code, Mac automation, memory,
@@ -31,4 +32,7 @@ fuzzy match (~0.3 s STT on M4). A dedicated trained model can replace this later
 
 macOS will ask for Microphone permission for your terminal on first run.
 
-Configure devices in `config/voice_settings.yaml`.
+Devices: by default Vicktor follows whatever macOS has selected. Pin devices in
+`config/voice_settings.yaml` (`input_device`, `output_device`, or a `preferred_devices` list such as
+`["AirPods", "EMEET"]`). `listen.py --input "AirPods Pro"` overrides for one run. The listener re-opens
+the mic automatically when you connect/disconnect a device or change the default input.

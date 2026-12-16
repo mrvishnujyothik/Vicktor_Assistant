@@ -1,7 +1,15 @@
-# Phase 1 audio configuration
-preferred_device_name: "EMEET OfficeCore M1A"
-input_device: null    # null = auto (prefer EMEET), or exact device name / index
+# Audio configuration — works with any Mac audio device (built-in, USB, Bluetooth,
+# HDMI/DisplayPort monitor speakers, speakerphones).
+#
+# Selection order for input and output independently:
+#   1. input_device / output_device   (exact name or index; "auto" or null = skip)
+#   2. preferred_devices              (first name substring that matches a device)
+#   3. follow_system_default: true    (whatever macOS has selected right now)
+#   4. first available device
+input_device: null
 output_device: null
-sample_rate: 16000    # 16 kHz mono is what STT/VAD/wake-word engines expect
+preferred_devices: []        # e.g. ["AirPods", "EMEET", "Studio Display"]
+follow_system_default: true
+sample_rate: 16000           # 16 kHz mono is what STT/VAD engines expect
 channels_in: 1
 block_ms: 30

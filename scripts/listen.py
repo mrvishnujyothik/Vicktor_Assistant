@@ -16,8 +16,11 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--model", default="base.en")
     p.add_argument("--energy-vad", action="store_true")
+    p.add_argument("--input", help="input device name/index (default: config / system default)")
     a = p.parse_args()
     am = AudioManager()
+    if a.input:
+        am.config["input_device"] = int(a.input) if a.input.isdigit() else a.input
     print("Mic:", am.input_device().name, "| loading models...")
     stt = WhisperSTT(a.model)
     vad = EnergyVAD() if a.energy_vad else SileroVAD()

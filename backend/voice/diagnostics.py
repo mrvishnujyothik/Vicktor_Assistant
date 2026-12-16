@@ -66,10 +66,9 @@ def play(am: AudioManager, y: np.ndarray, sr: int) -> None:
 def run_diagnostics(am: AudioManager, mic_seconds: float = 2.0, play_tone: bool = True,
                     loopback: bool = True) -> Report:
     r = Report()
-    r.add("EMEET detected", am.emeet_present(), am.config.get("preferred_device_name", ""))
     din, dout = am.input_device(), am.output_device()
-    r.add("Input device", din is not None, f"{din.name} (#{din.index})" if din else "none")
-    r.add("Output device", dout is not None, f"{dout.name} (#{dout.index})" if dout else "none")
+    r.add("Input device", din is not None, f"{din.name} (#{din.index}, {din.transport})" if din else "none")
+    r.add("Output device", dout is not None, f"{dout.name} (#{dout.index}, {dout.transport})" if dout else "none")
     if not (din and dout):
         return r
     sr = int(am.config.get("sample_rate", 16000))

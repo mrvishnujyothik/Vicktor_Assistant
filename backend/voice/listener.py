@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import queue
+import threading
 import time
 from dataclasses import dataclass
 from typing import Callable, Optional
@@ -45,10 +46,29 @@ class Listener:
         self._stop = True
 
     def run(self) -> None:
-        dev = self.am.input_device()
-        if dev is None:
-            raise RuntimeError("no input device")
+        """Listen until stop(). Re-opens the stream on the new device if the Mac's audio
+        devices change (Bluetooth connects, USB unplugged, default input switched) or it fails."""
+        changed = threading.Event()
+        self.am.watch(lambda names: changed.set())
+        try:
+            while not self._stop:
+                changed.clear()
+                self.am.refresh()
+                dev = self.am.input_device()
+                if dev is None:
+                    print("No input device available; waiting...", flush=True)
+                    changed.wait(3.0)
+                    continue
+                print(f"Using microphone: {dev.name} [{dev.transport}]", flush=True)
+                try:
+                    self._stream_until(dev, changed)
+                except Exception as e:  # device vanished mid-stream, etc.
+                    print(f"Audio error ({e}); retrying...", flush=True)
+                    time.sleep(1.0)
+        finally:
+            self.am.stop_watch()
 
+    def _stream_until(self, dev, changed: threading.Event) -> None:
         def cb(indata, frames, t, status):
             try:
                 self._q.put_nowait(indata[:, 0].copy())
@@ -57,7 +77,7 @@ class Listener:
 
         with self.am._sd.InputStream(device=dev.index, samplerate=SR, channels=1,
                                      blocksize=FRAME, dtype="float32", callback=cb):
-            while not self._stop:
+            while not self._stop and not changed.is_set():
                 try:
                     frame = self._q.get(timeout=0.5)
                 except queue.Empty:
@@ -68,3 +88,4 @@ class Listener:
                 utt = self.seg.feed(frame)
                 if utt is not None:
                     self.process_audio(utt)
+        self.seg.reset()

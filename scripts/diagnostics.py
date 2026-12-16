@@ -19,7 +19,7 @@ def main() -> int:
     am = AudioManager()
     if a.list:
         for d in am.list_devices():
-            print(f"#{d.index:<2} in={d.max_input} out={d.max_output} {d.default_samplerate:.0f}Hz  {d.name}")
+            print(f"#{d.index:<2} in={d.max_input} out={d.max_output} {d.default_samplerate:.0f}Hz  [{d.transport}]  {d.name}")
         return 0
     if a.watch:
         import time

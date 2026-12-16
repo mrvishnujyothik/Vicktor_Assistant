@@ -4,8 +4,9 @@ import pytest
 from backend.voice.audio_manager import AudioManager
 from backend.voice.diagnostics import dbfs, make_tone, run_diagnostics
 
-CFG = {"preferred_device_name": "EMEET OfficeCore M1A", "input_device": None,
+CFG = {"preferred_devices": [], "follow_system_default": True, "input_device": None,
        "output_device": None, "sample_rate": 16000, "channels_in": 1}
+TR = lambda: {"EMEET OfficeCore M1A": "usb", "Mac mini Speakers": "builtin", "AirPods Pro": "bluetooth", "LG ULTRAFINE": "display"}
 
 
 class FakeSD:
@@ -31,36 +32,54 @@ def dev(name, i, o):
 EMEET = [dev("Mac mini Speakers", 0, 2), dev("EMEET OfficeCore M1A", 1, 0), dev("EMEET OfficeCore M1A", 0, 2)]
 
 
-def test_prefers_emeet_for_both_directions():
-    am = AudioManager(CFG, FakeSD(EMEET, default=(1, 0)))
-    assert am.input_device().index == 1
-    assert am.output_device().index == 2  # EMEET even though system default is Mac speakers
-    assert am.emeet_present()
+def mgr(cfg, devs, default=(0, 0)):
+    return AudioManager(cfg, FakeSD(devs, default), transports=TR)
 
 
-def test_falls_back_when_emeet_disconnected():
-    am = AudioManager(CFG, FakeSD([dev("Mac mini Speakers", 0, 2), dev("MacBook Mic", 1, 0)], default=(1, 0)))
-    assert not am.emeet_present()
-    assert am.output_device().name == "Mac mini Speakers"
+BT = [dev("Mac mini Speakers", 0, 2), dev("MacBook Mic", 1, 0), dev("AirPods Pro", 1, 2), dev("LG ULTRAFINE", 0, 2)]
+
+
+def test_follows_system_default():
+    am = mgr(CFG, BT, default=(2, 2))
+    assert am.input_device().name == "AirPods Pro" and am.input_device().transport == "bluetooth"
+    assert am.output_device().name == "AirPods Pro"
+
+
+def test_preferred_list_beats_default_in_order():
+    am = mgr(dict(CFG, preferred_devices=["nonexistent", "lg ultra"]), BT, default=(2, 2))
+    assert am.output_device().name == "LG ULTRAFINE" and am.output_device().transport == "display"
+    assert am.input_device().name == "AirPods Pro"  # LG has no mic -> falls through to default
+
+
+def test_independent_input_output_and_index_selection():
+    am = mgr(dict(CFG, input_device="MacBook Mic", output_device=3), BT, default=(2, 2))
     assert am.input_device().name == "MacBook Mic"
+    assert am.output_device().name == "LG ULTRAFINE"
 
 
 def test_explicit_device_missing_is_not_substituted():
-    cfg = dict(CFG, input_device="Nope")
-    am = AudioManager(cfg, FakeSD(EMEET))
-    assert am.input_device() is None
+    assert mgr(dict(CFG, input_device="Nope"), BT).input_device() is None
 
 
-def test_independent_selection():
-    cfg = dict(CFG, output_device="Mac mini Speakers")
-    am = AudioManager(cfg, FakeSD(EMEET))
-    assert am.input_device().name.startswith("EMEET")
+def test_auto_keyword_means_default():
+    am = mgr(dict(CFG, input_device="auto"), BT, default=(1, 0))
+    assert am.input_device().name == "MacBook Mic"
+
+
+def test_bluetooth_disconnect_falls_back_to_builtin():
+    am = mgr(CFG, [BT[0], BT[1]], default=(1, 0))
+    assert am.input_device().name == "MacBook Mic"
     assert am.output_device().name == "Mac mini Speakers"
 
 
+def test_no_devices():
+    am = mgr(CFG, [])
+    assert am.input_device() is None and am.output_device() is None
+
+
 def test_diagnostics_pass_and_fail():
-    assert run_diagnostics(AudioManager(CFG, FakeSD(EMEET))).passed
-    rep = run_diagnostics(AudioManager(CFG, FakeSD([dev("Other", 1, 2)])))
+    assert run_diagnostics(mgr(CFG, EMEET, default=(1, 2))).passed
+    rep = run_diagnostics(mgr(CFG, []))
     assert not rep.passed
 
 
