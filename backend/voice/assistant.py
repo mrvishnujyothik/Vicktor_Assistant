@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import queue
 import re
+
+import numpy as np
 import threading
 import time
 from typing import Callable, Optional
@@ -17,9 +19,10 @@ STRICT_STOP = re.compile(r"^(?:ok(?:ay)? |please |hey )*(stop|cancel|quiet|shut 
                          r"(?: (?:it|that|talking|now|please|everything|responding|listening|speaking))*$")
 STOP_WORDS = re.compile(r"^(stop|cancel|quiet|shut up|never ?mind|be quiet)\b")
 _NAME = r"(doom|doctor doom|dr doom|vicktor|victor|viktor|jarvis)"
-SWITCH = re.compile(r"^(?:please )?(?:(?:switch|change|go|hand me over|hand over) (?:over )?to|let me (?:talk|speak) (?:to|with)|"
-                    r"i (?:want|need) to (?:talk|speak) (?:to|with)|put on|bring (?:in|up)|get me|call(?: in)?|activate) "
-                    r"(?:the )?" + _NAME + r"(?: mode| voice)?\b\s*(.*)$")
+SWITCH = re.compile(r"^(?:(?:please|let(?:'s| us|s)|can you|could you|i(?:'d| would) like to|i want to|i need to|now) )*"
+                    r"(?:(?:switch|change|go|hand me over|hand over|swap) (?:me )?(?:over )?(?:back )?to|let me (?:talk|speak) (?:to|with)|"
+                    r"(?:talk|speak) (?:to|with)|put on|bring (?:in|up)|get me|call(?: in)?|activate|open|launch|start|use|summon|wake) "
+                    r"(?:the |up )?" + _NAME + r"(?: mode| voice| assistant)?\b\s*(.*)$")
 TRAILING = re.compile(r"(\b(and|so|but|because|then|also|or|like|um|uh|well|plus|if|when|that|which|to|with|the|a|my|i)\s*)$")
 QUIET_WORDS = re.compile(r"(\bdon'?t (talk|speak|say anything|respond|answer)|\bdo not (talk|speak|respond|answer)|\bstay (quiet|silent)|"
                          r"\b(be|go) (quiet|silent)\b.*\buntil|\buntil i call|\bmute yourself|\bsilent mode)")
@@ -48,6 +51,7 @@ class Assistant:
         self.barge_confirm_s = float(am.config.get("barge_confirm_s", 0.3))
         self.repeats = RepeatGate(clock=clock)
         self._doubt = False
+        self._last_text, self._last_text_t = "", -1e9
         self.unsure_below = float(am.config.get("unsure_below", 0.55))   # recogniser confidence under this -> ask, don't guess
         self.merge_s = float(am.config.get("merge_window_s", 1.0))
         self._held, self._timer = "", None
@@ -148,6 +152,20 @@ class Assistant:
             return not self.barge_in
         return self.clock() < self._resume_at
 
+    def _owner_speaking(self) -> bool:
+        """True unless the voice check says the person talking over him is somebody else (or the TV)."""
+        verify = getattr(self.listener, "verify", None)
+        buf = getattr(getattr(self.listener, "seg", None), "buf", None)
+        if verify is None or not buf:
+            return True                                      # no voice gate: any speech may interrupt, as before
+        try:
+            audio = np.concatenate(list(buf))
+            if len(audio) < 1.0 * 16000:
+                return False                                 # too short to verify: keep talking, the full utterance decides
+            return verify(audio).status in ("verified", "uncertain")
+        except Exception:
+            return False
+
     def _speech_started(self) -> None:
         # You started talking: drop whatever Vicktor was about to say or is saying (when he can hear you).
         # While he is only *thinking* (nothing audible yet), noise must never kill the pending answer: a TV or a
@@ -157,12 +175,13 @@ class Assistant:
             return
         if self.barge_confirm_s > 0:
             # his own voice leaking into the mic must not cut him off: wait until you are *still* talking
-            threading.Timer(self.barge_confirm_s, self._confirm_barge_in).start()
+            gated = getattr(self.listener, "verify", None) is not None
+            threading.Timer(max(self.barge_confirm_s, 1.1) if gated else self.barge_confirm_s, self._confirm_barge_in).start()
             return
         self._interrupt()
 
     def _confirm_barge_in(self) -> None:
-        if self.listener.seg.active and self.speaker.is_speaking:
+        if self.listener.seg.active and self.speaker.is_speaking and self._owner_speaking():
             self._interrupt()
 
     def _interrupt(self) -> None:
@@ -196,6 +215,10 @@ class Assistant:
             return                                   # made-up phrase, a loop, or a TV repeating itself: not speech to us
         norm = re.sub(r"[^\w\s']", " ", (h.command if h.woke else h.text).lower()).strip()
         norm = re.sub(r"\s+", " ", norm)
+        full_norm = re.sub(r"\s+", " ", re.sub(r"[^\w\s']", " ", h.text.lower())).strip()
+        if (not h.typed and h.woke and full_norm and full_norm == self._last_text and now - self._last_text_t < 1.5
+                and not STRICT_STOP.match(full_norm)):
+            return                                   # the very same call twice within 1.5 s: one utterance seen twice
         stop_now = bool(STRICT_STOP.match(norm))
         activating = False
         if in_conversation:
@@ -221,13 +244,15 @@ class Assistant:
             # Unknown / uncertain voice: ignore, except the harmless 'stop' (also for clips too short to verify).
             if not (stop_now and h.speaker_status in ("too_short", "uncertain")):
                 self.log(f"voice not recognised ({h.speaker_status}, score {h.speaker_score}); ignoring: {h.text!r}")
-                self._heard(h, False, "voice")
+                self._heard(h, False, {"too_short": "short", "uncertain": "unclear"}.get(h.speaker_status, "voice"))
                 if self.audit:
                     self.audit.write("denied", status=h.speaker_status, score=h.speaker_score, heard=h.text)
                 if h.woke and h.speaker_status == "unknown" and not self.strict and now - self._last_denied > 30:
                     self._last_denied = now
                     self._speak(self.responder.phrase("denied", "I don't recognise that voice."))
                 return
+        if h.woke:
+            self._last_text, self._last_text_t = full_norm, now      # an accepted call: an identical one a moment later is the same audio
         self._heard(h, True)
         if h.woke and h.persona and h.persona != self.persona_key:
             self.set_persona(h.persona)          # "Doom, ..." / "Vicktor, ..." picks the voice
@@ -237,6 +262,8 @@ class Assistant:
             self.set_persona("doom" if "doom" in sw.group(1) else "vicktor")
             self.active_until = self.clock() + self.follow_window
             rest = re.sub(r"^(?:and|then|so|please|now)\s+", "", sw.group(2).strip())
+            if re.fullmatch(r"(?:please|now|for (?:this|me|that)|again|instead|then|okay|ok|thanks?)", rest):
+                rest = ""                                     # filler after the name is not a question
             if not rest:                                     # smooth hand-over: greet in the new voice
                 self._speak(self.responder.phrase("ready", "Ready."))
                 return
@@ -425,6 +452,7 @@ class Assistant:
             self._speak(f"{self.responder.phrase('ack', 'Done.')} {text}")
 
     def go_silent(self) -> None:
+        self._last_text = ""                      # after 'stop', the next "Hello …" is always a fresh call
         """Strictly stop: no more speech, no pending answer, no held fragment; wake only on 'Hello Vicktor/Doom'."""
         self._cancel_held()
         self.cancel_response()

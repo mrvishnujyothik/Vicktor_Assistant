@@ -296,3 +296,57 @@ def test_noise_while_thinking_does_not_cancel_the_pending_answer():
     a._confirm_barge_in()
     settle(a, spk)
     assert spk.said, "the answer must still be spoken"
+
+
+# ---- review fixes: switching phrasings, duplicate audio, who may interrupt ----------------------------
+@pytest.mark.parametrize("phrase", ["Let us switch to Doom.", "Switch to Doom", "open Doom", "Let's talk to Doom please.",
+                                    "use Doom", "can you switch me over to Doom"])
+def test_every_way_of_asking_for_doom_actually_switches(phrase):
+    a, spk = build(SlowClaude())
+    a.handle(H(phrase))
+    settle(a, spk)
+    assert a.persona_key == "doom", phrase
+    assert spk.said and spk.said[-1][0] == "doom" and "answer" not in spk.said[-1][1]     # greeted; Claude was not asked
+
+
+def test_typed_switch_works_and_changes_the_persona():
+    a, spk = build(SlowClaude())
+    a.handle(Heard("Switch to Doom", False, "", 0.0, 0.0, 0.0, "owner", 1.0, "verified", typed=True))
+    assert a.persona_key == "doom"
+
+
+def test_open_doom_is_never_sent_to_the_app_launcher():
+    class Mac:
+        def __init__(self): self.did = []
+        def execute(self, act): self.did.append(act.kind); return "x"
+    a, spk = build(SlowClaude())
+    a.automation = Mac()
+    a.handle(H("open Doom"))
+    settle(a, spk)
+    assert a.automation.did == [] and a.persona_key == "doom"
+
+
+def test_the_same_call_twice_within_a_moment_is_one_utterance():
+    a, spk = build(SlowClaude())
+    a.handle(H("Vicktor, what is a REST API?"))
+    a.handle(H("Vicktor, what is a REST API?"))
+    settle(a, spk)
+    assert sum(1 for _, t in spk.said if "answer" in t) == 1
+
+
+def test_other_voices_cannot_interrupt_but_the_owner_can():
+    import numpy as np
+    class Seg:
+        active = True
+        buf = [np.zeros(16000 * 2, np.float32)]
+    class Lis:
+        seg = Seg()
+        status = "unknown"
+        verify = lambda self, audio: type("V", (), {"status": Lis.status})()
+    a, spk = build(SlowClaude())
+    a.listener = Lis()
+    assert a._owner_speaking() is False                    # the TV / a stranger / his own echo
+    Lis.status = "verified"
+    assert a._owner_speaking() is True
+    Lis.seg.buf = [np.zeros(8000, np.float32)]             # under a second: cannot be verified, so no interruption
+    assert a._owner_speaking() is False

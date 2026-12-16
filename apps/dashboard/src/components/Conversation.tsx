@@ -35,7 +35,7 @@ function MatchBadge({ score, threshold }: { score: number; threshold?: number })
   );
 }
 
-const WHY: Record<string, string> = { standby: "waiting for “Hello …”", voice: "not your voice" };
+const WHY: Record<string, string> = { standby: "waiting for “Hello …”", voice: "not your voice", short: "too short to identify", unclear: "voice unclear" };
 
 export function Conversation({ entries, threshold, showIgnored }: { entries: Entry[]; threshold?: number; showIgnored: boolean }) {
   const end = useRef<HTMLDivElement>(null);
@@ -102,7 +102,7 @@ export function Conversation({ entries, threshold, showIgnored }: { entries: Ent
           if (e.kind === "action")
             return (
               <div key={e.id} className="msg action">
-                <div className="bubble"><span className="tag">ACTION</span> {e.label}{e.text ? ` — ${e.text}` : ""}</div>
+                <div className="bubble"><span className="tag">ACTION</span> {(e.label || "").replace(/\.+$/, "")}{e.text ? ` — ${String(e.text).replace(/^\.+/, "")}` : ""}</div>
               </div>
             );
           return (

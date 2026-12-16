@@ -36,7 +36,7 @@ def match_wake_word(text: str, threshold: float = 0.75) -> Optional[Tuple[str, f
 _TITLES = {"doctor", "dr"}
 _NAMES = {
     "vicktor": (ALIASES, 0.75),
-    "doom": ({"doom", "doon", "doomed", "dune"}, 0.85),   # short word -> stricter fuzzy match
+    "doom": ({"doom", "doon", "doomed", "dune", "dome", "doom's", "doomm"}, 0.85),   # short word -> stricter fuzzy match
 }
 
 
