@@ -71,6 +71,18 @@ Devices: by default Vicktor follows whatever macOS has selected. Pin devices in
 `["AirPods", "EMEET"]`). `listen.py --input "AirPods Pro"` overrides for one run. The listener re-opens
 the mic automatically when you connect/disconnect a device or change the default input.
 
+## Responsiveness
+- **Speaks while it thinks:** Claude answers stream in; the first sentence is spoken ~1.5 s after you stop talking, the
+  next is rendered while the current one plays, and a short "One moment" covers slow answers.
+- **Full duplex on the EMEET:** with the EMEET as both mic and speaker (hardware echo cancellation; measured ~0 echo vs.
+  a loud echo from the Mac speakers) it keeps listening while talking and stops the moment you speak. `barge_in: auto`.
+- **Long thoughts:** a pause mid-sentence is merged with the rest (`merge_window_s`), speech up to 45 s is handled in one
+  go, and conversation memory is ~20 turns, shared when you switch Vicktor <-> Doom.
+- **Smooth switching:** both voices are pre-loaded. "Doom, ...", "switch to Vicktor", "let me talk to Doom",
+  "hand me over to Doom and explain X" all work, and the answer to X comes in the new voice.
+- **Hearing:** quiet speech is levelled before recognition, Whisper is primed with your names and commands, endpointing is
+  450 ms (`end_silence_ms`), and a borderline voice score is accepted mid-conversation right after you were verified.
+
 ## Voice control of your Mac (Phase 7, allowlisted)
 Both assistants address you as **Master Vishnu** (`address_as` in the config) and act only on your enrolled voice.
 Safe actions run at once; risky ones ask for a spoken yes/no first. There is no path from speech to an arbitrary

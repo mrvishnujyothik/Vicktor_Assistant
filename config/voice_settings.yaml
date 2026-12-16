@@ -8,7 +8,7 @@
 #   4. first available device
 input_device: null
 output_device: null
-preferred_devices: []        # e.g. ["AirPods", "EMEET", "Studio Display"]
+preferred_devices: ["EMEET"]  # EMEET speakerphone first (hardware echo cancellation = full duplex); else system default
 follow_system_default: true
 sample_rate: 16000           # 16 kHz mono is what STT/VAD engines expect
 channels_in: 1
@@ -24,8 +24,13 @@ doom_model: null             # null = claude-opus-5-5; Vicktor uses claude_model
 # Fallback voice when no persona is active:
 tts_voice: null
 tts_rate_wpm: 185
-barge_in: false              # true = speaking stops when you talk over it (best with hardware echo
-                             # cancellation, e.g. a speakerphone; on plain speakers it can self-trigger)
+barge_in: auto               # auto = full duplex when speaker and mic are the same speakerphone (EMEET): it keeps
+                             # listening while it talks and stops the moment you speak. true/false to force.
+end_silence_ms: 450          # how long a pause ends your sentence (lower = snappier, higher = fewer cut-offs)
+start_frames: 2              # 30 ms frames of speech needed to start listening
+merge_window_s: 1.0          # if you pause mid-thought, wait this long for the rest before answering
+max_utterance_s: 45          # longest single stretch of speech handled in one go
+filler_delay_s: 1.4          # if the answer takes longer than this, say 'One moment' while it thinks
 continuous: true             # keep answering without the wake word until you say "stop"
 start_active: true           # begin already listening at launch
 idle_timeout_min: 30         # ...or after this long with no speech at all
@@ -36,7 +41,7 @@ claude_model: claude-haiku-5-5   # Vicktor's model (Doom uses claude-opus-5-5)
 
 # --- Phase 4: speaker verification ---
 speaker_profile: "owner"
-speaker_threshold: 0.45      # cosine score to accept; 0.35-0.45 = "uncertain" (ignored)
+speaker_threshold: 0.40      # cosine score to accept; 0.30-0.40 = "uncertain" (accepted mid-conversation)
 speaker_gate: true           # if a profile exists, only that voice can command Vicktor
 
 # --- Phase 7: Mac control (voice -> allowlisted actions only; risky ones need a spoken yes) ---

@@ -131,6 +131,8 @@ class Spk:
     is_speaking = False
     def __init__(self): self.said, self.stopped = [], 0
     def say(self, t, block=False): self.said.append(t)
+    def say_stream(self, it, block=False):
+        for x in it: self.said.append(x)
     def stop(self): self.stopped += 1
     def set_persona(self, p): pass
 

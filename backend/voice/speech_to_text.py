@@ -7,6 +7,18 @@ from dataclasses import dataclass
 import numpy as np
 
 
+VOCAB = ("Vicktor, Doom, Master Vishnu. Vicktor, open Safari. Doom, ask Claude to fix the failing tests. "
+         "Set the volume to thirty. Take a screenshot. VAPT, API, GitHub, Claude Code.")
+
+
+def normalize_peak(audio: np.ndarray, target: float = 0.6, max_gain: float = 8.0) -> np.ndarray:
+    """Bring quiet / distant speech up to a healthy level for recognition (never boosts silence into noise)."""
+    peak = float(np.max(np.abs(audio))) if audio.size else 0.0
+    if peak < 0.01:
+        return audio
+    return (audio * min(max_gain, target / peak)).astype(np.float32)
+
+
 @dataclass
 class Transcript:
     text: str
@@ -23,8 +35,8 @@ class WhisperSTT:
     def transcribe(self, audio: np.ndarray) -> Transcript:
         t0 = time.time()
         segs, info = self.model.transcribe(
-            audio.astype(np.float32), language=self.language, beam_size=1,
+            normalize_peak(audio.astype(np.float32)), language=self.language, beam_size=3,
             vad_filter=False, condition_on_previous_text=False,
-            initial_prompt="Vicktor, open Claude Code. Doom, analyse this.")  # biases spelling of the wake word
+            initial_prompt=VOCAB)  # biases spelling of names and commands
         text = " ".join(s.text.strip() for s in segs).strip()
         return Transcript(text, info.language, time.time() - t0)

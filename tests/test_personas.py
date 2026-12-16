@@ -62,6 +62,8 @@ class Spk:
 
     def __init__(self): self.said, self.persona = [], None
     def say(self, t, block=False): self.said.append((self.persona.key if self.persona else None, t))
+    def say_stream(self, it, block=False):
+        for x in it: self.said.append((self.persona.key if self.persona else None, x))
     def stop(self): pass
     def set_persona(self, p): self.persona = p
 

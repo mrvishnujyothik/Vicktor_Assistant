@@ -41,6 +41,8 @@ def main():
     mac = MacController(projects={"vicktor": str(root), **(am.config.get("projects") or {})}, agent=AgentRunner())
     speaker = Speaker(am)
     speaker.set_persona(PERSONAS[start])
+    speaker.warm(PERSONAS.values())        # pre-load both voices: switching Vicktor <-> Doom is instant
+    speaker.set_persona(PERSONAS[start])
     verifier = None
     prof = ProfileStore(get_fernet()).load(am.config.get("speaker_profile", "owner"))
     if prof and am.config.get("speaker_gate", True) and not a.no_voice_gate:

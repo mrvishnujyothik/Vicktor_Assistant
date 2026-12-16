@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import os
+import queue
 import re
 import subprocess
 import tempfile
 import threading
 import wave
 from pathlib import Path
-from typing import Iterator, Optional
+from typing import Iterable, Iterator, Optional
 
 import numpy as np
 
@@ -150,39 +151,84 @@ class Speaker:
                 out["params"] = fp
         return out if (effect or pitch != 1.0 or pbas is not None) else {}
 
+    def warm(self, personas) -> None:
+        """Load every persona's voice model once, so switching voices later is instant."""
+        keep = self.persona
+        try:
+            for p in personas:
+                self.set_persona(p)
+                voice, rate = self._voice()
+                self.synth("Ready.", voice, rate, self.sr, **self._fx())
+        except Exception as e:
+            print(f"voice warm-up skipped: {e}", flush=True)
+        finally:
+            self.persona = keep
+
     @property
     def is_speaking(self) -> bool:
         return self._speaking.is_set()
 
     def say(self, text: str, block: bool = False) -> None:
+        self.say_stream(split_sentences(text), block)
+
+    def say_stream(self, sentences: Iterable[str], block: bool = False) -> None:
+        """Speak sentences as they arrive (e.g. from a streaming LLM). The next sentence is synthesised
+        while the current one plays, so there is no gap and first audio starts after one short sentence."""
         self.stop()
         self._stop.clear()
-        self._speaking.set()
-        self._thread = threading.Thread(target=self._run, args=(text,), daemon=True, name="tts")
+        self._thread = threading.Thread(target=self._pipeline, args=(sentences,), daemon=True, name="tts")
         self._thread.start()
         if block:
             self._thread.join()
 
-    def _run(self, text: str) -> None:
+    def _pipeline(self, sentences: Iterable[str]) -> None:
+        stop, q = self._stop, queue.Queue(maxsize=2)
+
+        def produce() -> None:
+            try:
+                for sent in sentences:
+                    if stop.is_set():
+                        break
+                    if not sent or not sent.strip():
+                        continue
+                    voice, rate = self._voice()
+                    audio = self.synth(sent, voice, rate, self.sr, **self._fx())
+                    while not stop.is_set():
+                        try:
+                            q.put(audio, timeout=0.05)
+                            break
+                        except queue.Full:
+                            continue
+            except Exception as e:
+                print(f"TTS error: {e}", flush=True)
+            finally:
+                while True:
+                    try:
+                        q.put(None, timeout=0.05)
+                        break
+                    except queue.Full:
+                        if stop.is_set():
+                            break
+
+        threading.Thread(target=produce, daemon=True, name="tts-synth").start()
         try:
-            cfg = self.am.config
-            for sent in split_sentences(text):
-                if self._stop.is_set():
-                    break
-                voice, rate = self._voice()
-                audio = self.synth(sent, voice, rate, self.sr, **self._fx())
-                if self._stop.is_set():
+            while not stop.is_set():
+                try:
+                    audio = q.get(timeout=0.05)
+                except queue.Empty:
+                    continue
+                if audio is None:
                     break
                 dev = self.am.output_device()
                 if dev is None:
                     break
+                self._speaking.set()
                 self.am._sd.play(audio, samplerate=self.sr, device=dev.index)
-                end = len(audio) / self.sr
-                waited = 0.0
-                while waited < end + 0.05 and not self._stop.is_set():
-                    self._stop.wait(0.03)
-                    waited += 0.03
-                if self._stop.is_set():
+                end, waited = len(audio) / self.sr, 0.0
+                while waited < end + 0.03 and not stop.is_set():
+                    stop.wait(0.02)
+                    waited += 0.02
+                if stop.is_set():
                     self.am._sd.stop()
         except Exception as e:
             print(f"TTS error: {e}", flush=True)

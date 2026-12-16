@@ -11,6 +11,7 @@ from typing import Callable, Dict, List, Optional
 from .personas import BASE_SYSTEM, PERSONAS, Persona
 
 SYSTEM = BASE_SYSTEM
+_SENT_END = re.compile(r"[.!?]+[\"')\]]*\s+")   # sentence boundary followed by whitespace
 
 
 def load_env(path: Optional[Path] = None) -> None:
@@ -32,6 +33,7 @@ class Responder:
         self.address_as = address_as
         self.persona: Optional[Persona] = PERSONAS.get(persona or "")
         self.history: List[dict] = []  # shared across personas so follow-ups survive a switch
+        self.history_limit = 40        # messages (~20 turns) of memory for long conversations
         self.client = client
         self.brain_name = "injected" if client is not None else "none"
         if self.client is None and brain in ("auto", "cli") and shutil.which("claude"):
@@ -79,8 +81,62 @@ class Responder:
             ans = self._claude(text) if self.client else self.phrase(
                 "nokey", "I heard you, but I can only answer basic questions until a Claude API key is set up.")
         self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": ans}]
-        self.history = self.history[-12:]
+        self.history = self.history[-self.history_limit:]
         return ans
+
+    def reply_stream(self, text: str):
+        """Yield the answer one sentence at a time. Local answers come out whole and instantly; Claude answers
+        stream, so the first sentence can be spoken ~1 s after you stop talking. History is kept either way."""
+        ans = self.local(text)
+        if ans is not None or not self.client:
+            full = ans if ans is not None else self.phrase(
+                "nokey", "I heard you, but I can only answer basic questions until a Claude API key is set up.")
+            self._remember(text, full)
+            yield full
+            return
+        p = self.persona
+        model = (self.persona_models.get(p.key) if p else None) or (p.model if p and p.model else self.model)
+        system = p.system if p else SYSTEM
+        if self.address_as:
+            system += f" Address the user as '{self.address_as}'."
+        msgs = self.history + [{"role": "user", "content": text}]
+        stream = getattr(self.client, "stream", None)
+        if stream is None:                                  # SDK-style client without streaming support
+            full = self._claude(text)
+            self._remember(text, full)
+            yield full
+            return
+        buf, full = "", ""
+        try:
+            for delta in stream(model=model, system=system, messages=msgs):
+                buf += delta
+                while True:
+                    m = _SENT_END.search(buf)
+                    if not m or (len(buf[:m.end()]) < 25 and not buf[:m.end()].rstrip().endswith(("?", "!"))):
+                        break
+                    sent, buf = buf[:m.end()].strip(), buf[m.end():]
+                    full += sent + " "
+                    yield sent
+            if buf.strip():
+                full += buf.strip()
+                yield buf.strip()
+        except GeneratorExit:                               # user interrupted: keep what was said
+            self._remember(text, full.strip() or "(interrupted)")
+            raise
+        except Exception as e:
+            err = f"I couldn't reach Claude. {type(e).__name__}."
+            full += err
+            yield err
+        self._remember(text, full.strip())
+
+    def _remember(self, user: str, answer: str) -> None:
+        self.history += [{"role": "user", "content": user}, {"role": "assistant", "content": answer}]
+        self.history = self.history[-self.history_limit:]
+
+    def cancel(self) -> None:
+        c = getattr(self.client, "cancel", None)
+        if c:
+            c()
 
     def _claude(self, text: str) -> str:
         p = self.persona
