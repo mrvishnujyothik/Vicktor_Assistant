@@ -39,7 +39,7 @@ SWITCH = re.compile(r"^(?:(?:please|let(?:'s| us|s)|can you|could you|i(?:'d| wo
 TRAILING = re.compile(r"(\b(and|so|but|because|then|also|or|like|um|uh|well|plus|if|when|that|which|to|with|the|a|my|i)\s*)$")
 QUIET_WORDS = re.compile(r"(\bdon'?t (talk|speak|say anything|respond|answer)|\bdo not (talk|speak|respond|answer)|\bstay (quiet|silent)|"
                          r"\b(be|go) (quiet|silent)\b.*\buntil|\buntil i call|\bmute yourself|\bsilent mode)")
-SLEEP_WORDS = re.compile(r"\b(that'?s all|goodbye|good bye|go to sleep)\b")
+SLEEP_WORDS = re.compile(r"\b(that'?s all|goodbye|good bye|go to sleep)\b|^(?:please )?(?:go away|hide yourself|(?:close|quit|exit|dismiss) (?:the |this )?(?:bot|assistant|vicktor|doom))\W*$")
 
 
 class Assistant:
@@ -68,6 +68,8 @@ class Assistant:
         self.unknown_below = float(am.config.get("speaker_uncertain_low", 0.30))   # the verifier's own 'clearly someone else' line
         self.quiet_floor = float(am.config.get("conversation_min_dbfs", -60.0))
         self._last_text, self._last_text_t = "", -1e9
+        self.low_match = float(am.config.get("quiet_drop_below", 0.40))   # voice match under this AND doubtful words: do not answer aloud
+        self._clarify_streak = 0                              # consecutive 'did you mean' questions; after two he stops asking
         self.unsure_below = float(am.config.get("unsure_below", 0.55))   # recogniser confidence under this -> ask, don't guess
         self.merge_s = float(am.config.get("merge_window_s", 1.0))
         self._held, self._timer = "", None
@@ -327,6 +329,14 @@ class Assistant:
                 return
         if h.woke:
             self._last_text, self._last_text_t = full_norm, now      # an accepted call: an identical one a moment later is the same audio
+        doubtful = (getattr(h, "quality", "ok") == "low" or getattr(h, "stt_conf", 1.0) < self.unsure_below)
+        if (not h.typed and not h.woke and not activating and not stop_now and self.gated and h.speaker_score < self.low_match and doubtful):
+            # a borderline voice match AND words the recogniser was unsure of: most likely TV or someone else. Say nothing aloud;
+            # show it quietly. (A clear line, or any line that matches your voice, is still answered.)
+            self.log(f"(didn't catch that: voice match {h.speaker_score}, unsure words) {redact(h.text)!r}")
+            self._heard(h, False, "unclear")
+            self._emit("note", text="Didn't catch that (weak voice match and unsure words), so I stayed quiet.", level="info")
+            return
         self._heard(h, True)
         if h.woke and h.persona and h.persona != self.persona_key:
             self.set_persona(h.persona)          # "Doom, ..." / "Vicktor, ..." picks the voice
@@ -343,6 +353,10 @@ class Assistant:
                 self._speak(self.responder.phrase("ready", "Ready."))
                 return
             command = rest                                    # "switch to Doom and explain X" -> Doom answers X
+        if h.woke and SLEEP_WORDS.search(h.text.lower()) and not SLEEP_WORDS.search(command.lower()):
+            self.active_until = 0.0                               # "close Vicktor": the name is stripped from the command, so check the whole line
+            self._speak(self.responder.phrase("sleep", "Okay. Say Vicktor when you need me."))
+            return
         cl = self.patterns.process(command)                       # fillers, stutters, "no wait, ...", false starts, unfinished sentences
         if command.strip() and not cl.text.strip() and not (activating or cl.topic_change):
             if in_conversation:
@@ -411,7 +425,7 @@ class Assistant:
             if self.audit:
                 self.audit.write("quiet", speaker=h.speaker)
             return
-        if SLEEP_WORDS.search(command.lower()):
+        if SLEEP_WORDS.search(command.lower()) or (h.woke and SLEEP_WORDS.search(h.text.lower())):
             self.active_until = 0.0
             self._speak(self.responder.phrase("sleep", "Okay. Say Vicktor when you need me."))
             return
@@ -685,6 +699,13 @@ class Assistant:
     def _respond(self, command: str, unsure: bool = False) -> None:
         """Answer without blocking the ears: sentences are spoken as they arrive, a short filler covers slow
         thinking, and a newer utterance (or you talking over it) cancels this answer."""
+        if unsure:
+            if self._clarify_streak >= 2:                      # already asked twice running: asking a third time is nagging
+                self._emit("note", text="Still not sure what I heard, so I'm not asking again. Say it again when you're ready.", level="info")
+                return
+            self._clarify_streak += 1
+        else:
+            self._clarify_streak = 0
         if self._inflight:                                     # a newer request replaces the one still being thought about
             self.cancel_response()
         self._gen += 1

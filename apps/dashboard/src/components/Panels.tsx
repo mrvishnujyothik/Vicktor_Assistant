@@ -114,6 +114,18 @@ export function Panels({ view, onPick }: { view: ViewState; onPick: (t: string) 
   const d = view.devices;
   const off = !view.connected;
   const unk = "Unknown — not connected";
+  if (off) {                                   // one clear card, not nine that all say the same thing
+    return (
+      <aside className="panels">
+        <section className="card">
+          <h3>Not connected</h3>
+          <p className="muted">The assistant isn't reachable, so nothing below can show real values.
+            {view.lastConnected ? ` Last connected ${new Date(view.lastConnected).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.` : ""}</p>
+          <p className="muted small">Start it with <code>.venv/bin/python scripts/assistant.py --open</code> or press Retry now above.</p>
+        </section>
+      </aside>
+    );
+  }
   return (
     <aside className="panels">
       <section className="card">

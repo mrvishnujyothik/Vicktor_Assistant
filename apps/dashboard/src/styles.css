@@ -60,7 +60,7 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(280p
 .tag { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
 .chip.warn { color: var(--warn); border-color: #6b4a14; }
 
-.composer { display: flex; gap: 10px; padding: 12px; border-top: 1px solid var(--line); background: #0b0f14; }
+.composer { display: flex; gap: 10px; padding: 12px; border-top: 1px solid var(--line); background: #0b0f14; position: sticky; bottom: 0; z-index: 5; }
 .composer input { flex: 1; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
 .composer input:focus { outline: none; border-color: var(--accent); }
 

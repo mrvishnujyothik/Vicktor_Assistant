@@ -73,3 +73,4 @@ providers:
 # If Claude's allowance runs out, keep answering from a small local model (Ollama) instead of going silent. It says so out loud and on screen.
 backup_brain: ollama           # ollama | off
 backup_model: qwen3.5:2b       # must already be pulled in Ollama (`ollama list`); nothing is downloaded automatically
+quiet_drop_below: 0.40     # a voice match below this AND words the recogniser doubted: shown quietly, not answered aloud
