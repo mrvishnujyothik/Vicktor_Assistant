@@ -1,0 +1,7 @@
+# Phase 1 audio configuration
+preferred_device_name: "EMEET OfficeCore M1A"
+input_device: null    # null = auto (prefer EMEET), or exact device name / index
+output_device: null
+sample_rate: 16000    # 16 kHz mono is what STT/VAD/wake-word engines expect
+channels_in: 1
+block_ms: 30
