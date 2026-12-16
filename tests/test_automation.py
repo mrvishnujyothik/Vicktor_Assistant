@@ -201,3 +201,26 @@ def test_emergency_stop_clears_everything(tmp_path):
     a.handle(H("Vicktor close safari"))
     a.emergency_stop()
     assert a.pending is None and spk.stopped >= 1
+
+
+def test_continuous_mode_keeps_answering_until_stop(tmp_path):
+    t = [0.0]; a, spk, mac = build(tmp_path, t)
+    assert a.continuous and a.active_until > 0                    # active from launch, no wake word needed
+    for i in range(5):                                            # many turns, minutes apart, no wake word
+        t[0] += 100
+        a.handle(H("what time is it", None, "unknown") if False else H("what time is it"))
+    assert len(spk.said) == 5
+    a.handle(H("stop"))
+    assert a.active_until == 0.0 and "Very good" in spk.said[-1]  # confirms it is standing by
+    n = len(spk.said); t[0] += 1
+    a.handle(H("what time is it"))
+    assert len(spk.said) == n                                     # silent until woken again
+    a.handle(H("Vicktor what time is it"))
+    assert len(spk.said) == n + 1
+
+
+def test_idle_timeout_ends_continuous_session(tmp_path):
+    t = [0.0]; a, spk, mac = build(tmp_path, t)
+    t[0] += 31 * 60
+    a.handle(H("what time is it"))
+    assert spk.said == []

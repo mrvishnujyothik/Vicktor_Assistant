@@ -85,7 +85,7 @@ class Spk:
 
 
 def make_asst(clock):
-    am = AudioManager(dict(CFG, follow_up_window_s=8), FakeSD(EMEET), transports=TR)
+    am = AudioManager(dict(CFG, follow_up_window_s=8, continuous=False), FakeSD(EMEET), transports=TR)
     spk = Spk()
     a = Assistant(am, None, None, spk, Responder(client=None, now=NOW), match_wake_word,
                   clock=clock, log=lambda *x: None)

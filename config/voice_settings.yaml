@@ -26,7 +26,10 @@ tts_voice: null
 tts_rate_wpm: 185
 barge_in: false              # true = speaking stops when you talk over it (best with hardware echo
                              # cancellation, e.g. a speakerphone; on plain speakers it can self-trigger)
-follow_up_window_s: 8        # after a reply, no wake word needed for this long
+continuous: true             # keep answering without the wake word until you say "stop"
+start_active: true           # begin already listening at launch
+idle_timeout_min: 30         # ...or after this long with no speech at all
+follow_up_window_s: 8        # used only when continuous: false
 claude_model: claude-haiku-5-5   # used only when ANTHROPIC_API_KEY is set
 
 # --- Phase 4: speaker verification ---

@@ -2,6 +2,7 @@
 """Enroll your voice: python scripts/enroll.py [--status | --delete | --name owner]"""
 import argparse
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -44,6 +45,7 @@ def main():
     p.add_argument("--name", default="owner")
     p.add_argument("--status", action="store_true")
     p.add_argument("--delete", action="store_true")
+    p.add_argument("--keyboard", action="store_true", help="press Enter for each phrase instead of hands-free voice prompts")
     a = p.parse_args()
     store = ProfileStore(get_fernet())
     if a.status:
@@ -54,13 +56,27 @@ def main():
     print(f"Microphone: {am.input_device().name}. Loading models...")
     enc, vad = SpeakerEncoder(), SileroVAD()
     clips = []
+    speaker = None
+    if not a.keyboard:                                   # hands-free: Vicktor speaks each prompt, then listens
+        from backend.intelligence.personas import PERSONAS
+        from backend.voice.text_to_speech import Speaker
+        speaker = Speaker(am)
+        speaker.set_persona(PERSONAS["vicktor"])
+        speaker.say("Master Vishnu, I will now learn your voice. After each prompt, say the phrase in your normal voice.", block=True)
     print(f"Read each phrase aloud in your normal voice, at your normal distance. Need {len(PHRASES)} clips.")
     for i, ph in enumerate(PHRASES, 1):
         while True:
-            input(f"\n[{i}/{len(PHRASES)}] Press Enter, then say:\n   \"{ph}\"")
+            print(f"\n[{i}/{len(PHRASES)}] Say:  \"{ph}\"", flush=True)
+            if speaker:
+                speaker.say(f"Phrase {i}. Say: {ph}", block=True)
+                time.sleep(0.5)
+            else:
+                input("   Press Enter, then speak... ")
             x = record_utterance(am, vad)
             if x is None or len(x) < MIN_SECONDS * SR:
-                print("   Too short or not heard - try again."); continue
+                print("   Too short or not heard - try again.")
+                if speaker: speaker.say("I did not catch that. Once more.", block=True)
+                continue
             clips.append(x); print(f"   Got {len(x)/SR:.1f}s."); break
     prof = enroll(enc, clips, a.name)
     store.save(prof)

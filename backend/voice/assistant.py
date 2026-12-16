@@ -20,9 +20,12 @@ class Assistant:
                  verifier=None, automation=None, audit=None):
         self.am, self.speaker, self.responder, self.match = am, speaker, responder, match
         self.clock, self.log = clock, log
-        self.follow_window = float(am.config.get("follow_up_window_s", 8))
+        # Continuous mode: once woken, keep answering until you say "stop" (or sit idle for a long while).
+        self.continuous = bool(am.config.get("continuous", True))
+        self.follow_window = (float(am.config.get("idle_timeout_min", 30)) * 60 if self.continuous
+                              else float(am.config.get("follow_up_window_s", 8)))
         self.barge_in = bool(am.config.get("barge_in", False))
-        self.active_until = 0.0
+        self.active_until = (clock() + self.follow_window) if (self.continuous and am.config.get("start_active", True)) else 0.0
         self._resume_at = 0.0
         self.persona_key = getattr(responder.persona, "key", None)
         self.listener = Listener(am, stt, vad, self.handle, match, muted=self._muted,
@@ -99,7 +102,10 @@ class Assistant:
         self.pending = None
         if STOP_WORDS.match(command.strip().lower()):
             self.speaker.stop()
+            was_active = self.active_until > now
             self.active_until = 0.0
+            if was_active:
+                self._speak(self.responder.phrase("sleep", "Standing by."))
             return
         if SLEEP_WORDS.search(command.lower()):
             self.active_until = 0.0
