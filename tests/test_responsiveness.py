@@ -181,16 +181,16 @@ def test_held_fragment_is_flushed_if_you_stop_talking():
     assert spk.said and "next week" in a.responder.history[0]["content"]
 
 
-def test_speaking_over_the_answer_cancels_it_and_kills_claude():
+def test_a_new_command_replaces_the_pending_answer_and_kills_claude():
     client = SlowClaude(delay=0.5)
     a, spk = build(client)
     a.handle(H("Vicktor explain how the internet works."))
     time.sleep(0.05)
     assert a._inflight
-    a._speech_started()                                                     # you start talking
-    assert client.cancelled == 1 and spk.stops >= 1
+    a.handle(H("what time is it"))                                           # you ask something else: the old answer is dropped
     settle(a, spk)
-    assert all("answer" not in t for _, t in spk.said)                       # cancelled answer is not spoken
+    assert client.cancelled >= 1
+    assert all("answer" not in t for _, t in spk.said)                       # the cancelled answer is never spoken
 
 
 def test_smooth_switching_by_command_with_and_without_a_question():
@@ -284,3 +284,15 @@ def test_brief_blip_while_speaking_does_not_interrupt_but_sustained_speech_does(
         if spk.stops: break
         time.sleep(0.02)
     assert spk.stops >= 1
+
+
+def test_noise_while_thinking_does_not_cancel_the_pending_answer():
+    """A TV starting to talk while Claude is still thinking used to log '(interrupted)' and drop the answer."""
+    a, spk = build(SlowClaude(delay=0.4))
+    a.handle(H("Vicktor, what is a REST API?"))
+    time.sleep(0.05)
+    assert a._inflight
+    a._speech_started()                      # background speech begins; he is not speaking yet
+    a._confirm_barge_in()
+    settle(a, spk)
+    assert spk.said, "the answer must still be spoken"

@@ -148,17 +148,19 @@ class Assistant:
 
     def _speech_started(self) -> None:
         # You started talking: drop whatever Vicktor was about to say or is saying (when he can hear you).
+        # While he is only *thinking* (nothing audible yet), noise must never kill the pending answer: a TV or a
+        # passer-by used to cancel it silently. A new command from you replaces it through the generation counter.
         speaking = self.speaker.is_speaking
-        if not ((speaking and self.barge_in) or (self._inflight and not speaking)):
+        if not (speaking and self.barge_in):
             return
-        if speaking and self.barge_confirm_s > 0:
+        if self.barge_confirm_s > 0:
             # his own voice leaking into the mic must not cut him off: wait until you are *still* talking
             threading.Timer(self.barge_confirm_s, self._confirm_barge_in).start()
             return
         self._interrupt()
 
     def _confirm_barge_in(self) -> None:
-        if self.listener.seg.active and (self.speaker.is_speaking or self._inflight):
+        if self.listener.seg.active and self.speaker.is_speaking:
             self._interrupt()
 
     def _interrupt(self) -> None:
@@ -327,6 +329,8 @@ class Assistant:
     def _respond(self, command: str) -> None:
         """Answer without blocking the ears: sentences are spoken as they arrive, a short filler covers slow
         thinking, and a newer utterance (or you talking over it) cancels this answer."""
+        if self._inflight:                                     # a newer request replaces the one still being thought about
+            self.cancel_response()
         self._gen += 1
         gen = self._gen
         self._state("thinking")
