@@ -25,6 +25,9 @@ class Persona:
     model: Optional[str] = None        # None = the configured default model
     max_tokens: int = 300
     pbas: Optional[int] = None         # synthesizer base pitch (clean deepening, no resampling)
+    # Accent voices tried in order of availability: (macOS voice, pbas, resample-pitch). A Russian voice
+    # reading English text gives Russian-accented English. Falls back to `voice` if none is installed.
+    accent_voices: tuple = ()
     phrases: Dict[str, str] = field(default_factory=dict)
 
 
@@ -48,6 +51,7 @@ VICKTOR = Persona(
 DOOM = Persona(
     key="doom", label="Doom", voice="Daniel", rate=158, pitch=1.0, effect="doom", pbas=40,
     model="claude-opus-5-5", max_tokens=700,
+    accent_voices=(("Yuri", 40, 1.0), ("Milena", 30, 0.92)),
     system=("You are Doom, the enhanced mode of the user's voice assistant Vicktor. Replies are spoken aloud: "
             "plain sentences only, no markdown or lists. Be thorough and analytical: reason carefully, give "
             "the real answer with the key trade-offs, and take up to about six sentences when the question "

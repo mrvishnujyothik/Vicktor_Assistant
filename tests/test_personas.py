@@ -112,7 +112,7 @@ def f0(y, sr):
 def test_real_voices_are_distinct_and_doom_is_deeper():
     from backend.voice.text_to_speech import Speaker, _default_synth
     sr = 22050
-    am = AudioManager(CFG, FakeSD(EMEET), transports=TR)
+    am = AudioManager(dict(CFG, accent=False), FakeSD(EMEET), transports=TR)  # clear voices: compare depth
     sp = Speaker(am)
     out = {}
     for key in ("vicktor", "doom"):
@@ -143,3 +143,33 @@ def test_clarity_dsp_building_blocks():
         y = fx(lo + hi, sr)
         assert np.abs(y).max() <= 0.91 and np.isfinite(y).all()
         assert len(y) < len(lo) * 1.35                       # no stretching / long smearing reverb tail
+
+
+def test_accent_voice_selection(monkeypatch):
+    import backend.voice.text_to_speech as tts
+    from backend.voice.text_to_speech import Speaker
+    mk = lambda **c: Speaker(AudioManager(dict(CFG, **c), FakeSD(EMEET), transports=TR))
+    sp = mk(); sp.set_persona(DOOM)
+    monkeypatch.setattr(tts, "_VOICES", {"Daniel", "Milena"})
+    assert sp._pick() == ("Milena", 158, 30, 0.92)                  # only the female Russian voice installed
+    monkeypatch.setattr(tts, "_VOICES", {"Daniel", "Milena", "Yuri"})
+    assert sp._pick()[0] == "Yuri" and sp._fx()["pbas"] == 40       # male Russian voice preferred
+    monkeypatch.setattr(tts, "_VOICES", {"Daniel"})
+    assert sp._pick()[0] == "Daniel"                                # none installed -> clear fallback
+    monkeypatch.setattr(tts, "_VOICES", {"Daniel", "Yuri"})
+    off = mk(accent=False); off.set_persona(DOOM)
+    assert off._pick()[0] == "Daniel"                               # accent switched off
+    v = mk(); v.set_persona(VICKTOR)
+    assert v._pick()[0] == "Daniel"                                 # Vicktor never uses the accent
+
+
+def test_installed_voices_parses_both_listing_formats(monkeypatch):
+    import subprocess
+    import backend.voice.text_to_speech as tts
+    out = ("Daniel (English (UK))   en_GB    # Hello! My name is Daniel.\n"
+           "Milena                 ru_RU    # Здравствуйте!\n"
+           "Bad News               en_US    # Hello!\n")
+    monkeypatch.setattr(tts, "_VOICES", None)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: type("R", (), {"stdout": out})())
+    v = tts.installed_voices()
+    assert {"Daniel", "Daniel (English (UK))", "Milena", "Bad News"} <= v

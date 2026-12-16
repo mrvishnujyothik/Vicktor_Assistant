@@ -19,6 +19,7 @@ block_ms: 30
 # butler voice, "Doom, ..." for the enhanced assistant with the Doom voice, or "switch to Doom".
 default_persona: vicktor     # vicktor | doom
 address_as: null             # e.g. "sir" / "boss" — how Claude addresses you
+accent: true                 # Doom's Russian-accented voice (needs a Russian macOS voice); false = clear British voice
 doom_model: null             # null = claude-opus-5-5; Vicktor uses claude_model below
 # Fallback voice when no persona is active:
 tts_voice: null

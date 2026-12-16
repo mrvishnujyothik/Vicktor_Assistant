@@ -20,6 +20,27 @@ def _default_synth(text, voice, rate, sr, effect=None, pitch=1.0, pbas=None):
         return synth_with_effect(text, voice, rate, sr, effect, pitch, pbas)
     return synth(text, voice, rate, sr)
 
+_VOICES: Optional[set] = None
+
+
+def installed_voices() -> set:
+    """Names of installed macOS voices (`say` silently falls back to the default for unknown names)."""
+    global _VOICES
+    if _VOICES is None:
+        try:
+            out = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=10).stdout
+            names = set()
+            for ln in out.splitlines():  # e.g. "Daniel (English (UK))   en_GB   # Hello!" or "Milena  ru_RU  # ..."
+                m = re.match(r"^(.*?)\s+[a-z]{2,3}[_-][A-Za-z0-9]+\s+#", ln)
+                if m:
+                    names.add(m.group(1).strip())
+                    names.add(m.group(1).split(" (")[0].strip())  # base name `say -v` also accepts
+            _VOICES = names
+        except Exception:
+            _VOICES = set()
+    return _VOICES
+
+
 _SENT = re.compile(r"(?<=[.!?])\s+")
 
 
@@ -56,17 +77,29 @@ class Speaker:
     def set_persona(self, persona) -> None:
         self.persona = persona
 
-    def _voice(self):
+    def _pick(self):
+        """-> (voice, rate, pbas, pitch) for the active persona, honouring the accent option."""
         c, p = self.am.config, self.persona
-        voice = p.voice if p else c.get("tts_voice")
-        rate = p.rate if p else int(c.get("tts_rate_wpm", 185))
+        if p is None:
+            return c.get("tts_voice"), int(c.get("tts_rate_wpm", 185)), None, 1.0
+        if p.accent_voices and c.get("accent", True):
+            have = installed_voices()
+            for name, pbas, pitch in p.accent_voices:
+                if name in have:
+                    return name, p.rate, pbas, pitch
+        return p.voice, p.rate, p.pbas, p.pitch
+
+    def _voice(self):
+        voice, rate, _, _ = self._pick()
         return voice, rate
 
     def _fx(self) -> dict:
         c, p = self.am.config, self.persona
-        effect = p.effect if p else c.get("tts_effect")
-        pitch = p.pitch if p else float(c.get("tts_pitch", 1.0))
-        pbas = p.pbas if p else None
+        if p is None:
+            effect, pitch, pbas = c.get("tts_effect"), float(c.get("tts_pitch", 1.0)), None
+        else:
+            _, _, pbas, pitch = self._pick()
+            effect = p.effect
         out = {"effect": effect, "pitch": pitch}
         if pbas is not None:
             out["pbas"] = pbas
