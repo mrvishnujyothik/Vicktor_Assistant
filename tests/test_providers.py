@@ -1,5 +1,4 @@
 """Provider fallback, cloud gating, usage counting and caps."""
-import json
 import stat
 
 import numpy as np
@@ -7,7 +6,7 @@ import pytest
 
 from backend.voice import providers as pv
 from backend.voice.providers import FallbackSTT, Provider, UsageTracker, build_stt, privacy_summary
-from tests.test_conversation import Spy, ask, talk
+from tests.test_conversation import ask, talk
 
 
 class OK:
