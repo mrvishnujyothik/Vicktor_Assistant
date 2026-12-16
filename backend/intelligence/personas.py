@@ -34,7 +34,8 @@ class Persona:
 
 
 VICKTOR = Persona(
-    key="vicktor", label="Vicktor", voice="Daniel", rate=170, pitch=1.0, effect="jarvis",
+    key="vicktor", label="Vicktor", voice="piper:en_GB-alan-medium", rate=165, pitch=1.0, effect="jarvis",
+    fallback_voice="Daniel", fallback_pbas=None,
     system=(BASE_SYSTEM + " Speak like a refined, unflappable British AI butler: polite, precise, quietly "
             "witty, never flustered. Offer the next useful step when it is obvious."),
     phrases={

@@ -112,7 +112,7 @@ class Speaker:
         voice, rate, pbas, pitch = p.voice, p.rate, p.pbas, p.pitch
         if voice and voice.startswith("piper:") and not piper_available(voice[6:]):
             voice, pbas = p.fallback_voice or "Daniel", p.fallback_pbas
-            pitch = 1.0 if p.fallback_pbas is not None else pitch
+            pitch = 1.0 if p.fallback_pbas is not None or p.key == "vicktor" else pitch
         have = installed_voices()
         want = t.get("voice")
         if want and want in have:                                    # explicit voice from the tuner

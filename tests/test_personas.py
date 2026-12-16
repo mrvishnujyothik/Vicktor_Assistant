@@ -165,7 +165,9 @@ def test_accent_voice_selection(monkeypatch):
     off = mk(accent=False); off.set_persona(DOOM)
     assert off._pick()[0] == "piper:en_GB-alan-medium"              # accent switched off -> neural voice
     v = mk(); v.set_persona(VICKTOR)
-    assert v._pick()[0] == "Daniel"                                 # Vicktor never uses the accent
+    assert v._pick()[0] == "piper:en_GB-alan-medium"                # Vicktor: natural neural voice, never the accent
+    monkeypatch.setattr(tts, "piper_available", lambda n: False)
+    assert v._pick()[0] == "Daniel"                                 # model missing -> system voice fallback
 
 
 def test_installed_voices_parses_both_listing_formats(monkeypatch):
