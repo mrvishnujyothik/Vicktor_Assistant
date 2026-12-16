@@ -71,6 +71,18 @@ Devices: by default Vicktor follows whatever macOS has selected. Pin devices in
 `["AirPods", "EMEET"]`). `listen.py --input "AirPods Pro"` overrides for one run. The listener re-opens
 the mic automatically when you connect/disconnect a device or change the default input.
 
+## Quality checks (run all of them)
+```
+.venv/bin/pytest -q tests                 # unit, integration, API attack tests, automation fuzzing
+.venv/bin/python -m pyflakes backend scripts tests
+.venv/bin/bandit -q -r backend scripts -ll
+.venv/bin/pip-audit
+(cd apps/dashboard && npm run build && npm audit --omit=dev)
+```
+Known limits: this Mac's system Python is 3.9, which caps `torch`, `starlette`, `urllib3`, `requests` and `python-dotenv` below
+the versions that fix their published advisories (fixes need Python 3.10+). The console is bound to 127.0.0.1 and needs a token,
+which limits exposure. Real-voice behaviour (barge-in over a TV, accents, distance) can only be checked on the actual room.
+
 ## Teaching it, and letting it improve itself
 - **Teach by voice (or type it in the console):** "learn that I prefer short answers with Python examples", "from now on explain
   things step by step". Lessons apply to both voices immediately. "What have you learned?", "forget lesson 2",
