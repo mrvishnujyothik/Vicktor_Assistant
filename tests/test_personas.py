@@ -192,3 +192,9 @@ def test_doom_natural_has_none_of_the_robotic_ingredients():
     assert np.allclose(y, doom_natural(x, sr))
     spec = np.abs(np.fft.rfft(y[: sr]))
     assert spec[1000:].max() < 0.05 * spec.max()   # no added buzzy high-frequency junk
+
+
+def test_prompts_do_not_deny_control_capability():
+    for p in (VICKTOR, DOOM):
+        s = p.system.lower()
+        assert "cannot yet operate" not in s and "can operate the user's mac" in s
