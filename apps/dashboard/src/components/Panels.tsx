@@ -1,4 +1,6 @@
-import type { ViewState } from "../lib/types";
+import { useState } from "react";
+import { postJson } from "../lib/api";
+import type { AudioEvent, AudioStatus, ViewState } from "../lib/types";
 
 function Meter({ label, value }: { label: string; value: number }) {
   return (
@@ -6,6 +8,80 @@ function Meter({ label, value }: { label: string; value: number }) {
       <div className="row"><span>{label}</span><span className="num">{value.toFixed(0)}%</span></div>
       <div className="track"><i style={{ width: `${Math.min(100, value)}%` }} className={value > 85 ? "hot" : ""} /></div>
     </div>
+  );
+}
+
+const KIND: Record<string, string> = {
+  fallback: "Switched speaker", output_failed: "Speaker failed", input_unavailable: "No microphone", output_unavailable: "No speaker",
+  device_connected: "Connected", device_disconnected: "Disconnected", input_active: "Microphone in use", output_active: "Speaker in use",
+  error: "Device error", text_fallback: "Shown as text", selection: "Selection changed", test_input: "Mic test", test_output: "Speaker test",
+};
+const BAD = new Set(["output_failed", "input_unavailable", "output_unavailable", "device_disconnected", "error", "text_fallback"]);
+function evText(e: AudioEvent): string {
+  const who = e.name ?? e.failed ?? "";
+  const to = e.to ? ` → ${e.to}` : "";
+  const res = e.ok === undefined ? "" : e.ok ? " ✓" : ` ✗${e.error ? ` (${e.error})` : ""}`;
+  return `${KIND[e.kind] ?? e.kind}${who ? `: ${who}` : ""}${to}${res}`;
+}
+
+function AudioCard({ a, off, muted }: { a: AudioStatus | null; off: boolean; muted: boolean }) {
+  const [busy, setBusy] = useState("");
+  const [result, setResult] = useState("");
+  if (off || !a) return <section className="card"><h3>Audio</h3><p className="muted">Unknown — not connected</p></section>;
+  const ins = a.devices.filter((d) => d.input);
+  const outs = a.devices.filter((d) => d.output);
+  const choose = async (mode: string, input: string | null, output: string | null) => {
+    const r = await postJson("/api/audio/select", { mode, input, output });
+    setResult(r.ok ? "" : "Could not change the device.");
+  };
+  const test = async (kind: "input" | "output") => {
+    setBusy(kind); setResult("");
+    const r = await postJson<{ ok: boolean; device?: string; level_dbfs?: number; silent?: boolean; error?: string }>("/api/audio/test", { kind });
+    setBusy("");
+    const d = r.data;
+    if (!d) { setResult("Test was not delivered."); return; }
+    setResult(kind === "input"
+      ? d.ok ? `Mic heard ${d.level_dbfs} dBFS${d.silent ? " — almost silence: say something while testing, or check mute/gain (speakerphones gate quiet rooms)" : ""}` : `Mic test failed: ${d.error}`
+      : d.ok ? `Chime sent to ${d.device} — did you hear it?` : `Speaker test failed: ${d.error}`);
+  };
+  const manual = a.mode === "manual";
+  return (
+    <section className="card">
+      <h3>Audio devices</h3>
+      <dl>
+        <dt>Microphone</dt><dd className={a.input ? "" : "warn"}>{a.input ? `${a.input} (${a.input_transport})` : "None — not listening"}</dd>
+        <dt>Speaker</dt><dd className={a.output ? "" : "warn"}>{a.output ? `${a.output} (${a.output_transport})` : "None — answers appear as text"}</dd>
+      </dl>
+      <div className="audio-ctl">
+        <label className="small muted" htmlFor="amode">Selection</label>
+        <select id="amode" value={a.mode} onChange={(e) => choose(e.target.value, a.input, a.output)} aria-label="Audio selection mode">
+          <option value="auto">Automatic — follow the Mac, fall back if lost</option>
+          <option value="preferred">Preferred — my saved devices first</option>
+          <option value="manual">Manual — exactly what I pick</option>
+        </select>
+        {manual && (<>
+          <label className="small muted" htmlFor="ain">Microphone</label>
+          <select id="ain" value={a.chosen.input ?? ""} onChange={(e) => choose("manual", e.target.value || null, a.chosen.output)}>
+            <option value="">Automatic</option>{ins.map((d) => <option key={"i" + d.name} value={d.name}>{d.name} ({d.transport})</option>)}
+          </select>
+          <label className="small muted" htmlFor="aout">Speaker</label>
+          <select id="aout" value={a.chosen.output ?? ""} onChange={(e) => choose("manual", a.chosen.input, e.target.value || null)}>
+            <option value="">Automatic</option>{outs.map((d) => <option key={"o" + d.name} value={d.name}>{d.name} ({d.transport})</option>)}
+          </select>
+        </>)}
+        <div className="row-btns">
+          <button className="btn ghost" disabled={!!busy || muted} onClick={() => test("input")} title={muted ? "Unmute the mic to test it" : "Record 1.5 s from the active microphone"}>{busy === "input" ? "Listening…" : "Test mic"}</button>
+          <button className="btn ghost" disabled={!!busy} onClick={() => test("output")} title="Play a short chime through the active speaker">{busy === "output" ? "Playing…" : "Test speaker"}</button>
+        </div>
+        {result && <p className="small" role="status">{result}</p>}
+      </div>
+      {a.events.length > 0 && (
+        <details className="events">
+          <summary className="small muted">Device history ({a.events.length})</summary>
+          <ul>{[...a.events].reverse().map((e, i) => <li key={i} className={BAD.has(e.kind) ? "warn small" : "small"}><span className="muted">{e.t}</span> {evText(e)}</li>)}</ul>
+        </details>
+      )}
+    </section>
   );
 }
 
@@ -36,13 +112,10 @@ export function Panels({ view, onPick }: { view: ViewState; onPick: (t: string) 
   const unk = "Unknown — not connected";
   return (
     <aside className="panels">
+      <AudioCard a={view.audio} off={off} muted={view.muted} />
       <section className="card">
-        <h3>Audio</h3>
-        <dl>
-          <dt>Microphone</dt><dd>{off ? unk : d.mic ?? "—"}</dd>
-          <dt>Speaker</dt><dd>{off ? unk : d.speaker ?? "—"}</dd>
-          <dt title="Whether you can interrupt by speaking while it talks">Talk-over</dt><dd>{off ? unk : d.duplex ? "On — you can interrupt" : "Off — mic muted while it speaks"}</dd>
-        </dl>
+        <h3>Talk-over</h3>
+        <p className="small" title="Whether you can interrupt by speaking while it talks">{off ? unk : d.duplex ? "On — you can interrupt" : "Off — mic muted while it speaks (separate speaker would echo)"}</p>
       </section>
       <section className="card">
         <h3>Identity</h3>

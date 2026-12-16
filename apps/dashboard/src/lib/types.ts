@@ -44,6 +44,20 @@ export interface Metrics {
   recoveries: { t: string; what: string }[];
 }
 
+export interface AudioDev { name: string; transport: string; input: boolean; output: boolean }
+export interface AudioEvent { t: string; kind: string; name?: string; failed?: string; to?: string; was?: string; side?: string; error?: string; ok?: boolean }
+export interface AudioStatus {
+  mode: "auto" | "preferred" | "manual";
+  input: string | null;
+  output: string | null;
+  input_transport: string | null;
+  output_transport: string | null;
+  devices: AudioDev[];
+  chosen: { input: string | null; output: string | null };
+  preferred: string[];
+  events: AudioEvent[];
+}
+
 export interface ServerInfo {
   version: string;
   started: number;
@@ -63,6 +77,7 @@ export interface ViewState {
   pending: Pending | null;
   task: TaskInfo | null;
   system: SystemStats | null;
+  audio: AudioStatus | null;
   mode: ModeInfo;
   mood: MoodInfo;
   metrics: Metrics | null;

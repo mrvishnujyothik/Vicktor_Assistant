@@ -109,7 +109,8 @@ def main():
         except Exception:
             ver = "dev"
         bus.emit("memory", value={"count": memory.count()})
-        serve(create_app(bus, asst, token, version=ver, memory=memory, metrics=metrics), a.ui_port)
+        bus.emit("audio", value=am.status())
+        serve(create_app(bus, asst, token, version=ver, memory=memory, metrics=metrics, audio=am), a.ui_port)
         start_system_monitor(bus)
         url = f"http://127.0.0.1:{a.ui_port}/?token={token}"
         print(f"Dashboard: {url}")

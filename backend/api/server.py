@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .events import EventBus
 
@@ -30,6 +30,17 @@ class Controller(Protocol):
     def ui_mute(self, muted: bool) -> None: ...
     def ui_confirm(self, ok: bool) -> None: ...
     def ui_text(self, text: str) -> None: ...
+
+
+class AudioSelectBody(BaseModel):
+    mode: str
+    input: Optional[str] = None
+    output: Optional[str] = None
+
+
+class AudioTestBody(BaseModel):
+    kind: str = Field(pattern="^(input|output)$")
+    device: Optional[str] = None
 
 
 class PersonaBody(BaseModel):
@@ -63,7 +74,7 @@ def _origin_ok(origin: Optional[str], host: Optional[str]) -> bool:
 
 
 def create_app(bus: EventBus, controller: Controller, token: str, dist: Path = DIST, version: str = "dev",
-               memory=None, metrics=None) -> FastAPI:
+               memory=None, metrics=None, audio=None) -> FastAPI:
     started = time.time()
     app = FastAPI(title="Vicktor console", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -83,6 +94,45 @@ def create_app(bus: EventBus, controller: Controller, token: str, dist: Path = D
     def get_metrics():
         """Measured latency per stage (p50/p95/p99) against the 1.5 s first-audio target. Empty until real samples exist."""
         return metrics.summary() if metrics is not None else {"stages": {}, "target_first_audio": 1.5, "within_target": None, "errors": [], "recoveries": []}
+
+    @app.get("/api/audio", dependencies=[Depends(auth)])
+    def get_audio():
+        if audio is None:
+            raise HTTPException(404, "audio manager not attached")
+        return audio.status()
+
+    @app.post("/api/audio/select", dependencies=[Depends(auth)])
+    def select_audio(b: AudioSelectBody):
+        if audio is None:
+            raise HTTPException(404, "audio manager not attached")
+        names = {d.name for d in audio.list_devices()}
+        for n in (b.input, b.output):
+            if n and n != "auto" and n not in names:
+                raise HTTPException(422, "unknown device")          # only real, currently listed devices can be chosen
+        try:
+            audio.set_selection(b.mode, b.input, b.output)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        bus.emit("audio", value=audio.status())
+        return audio.status()
+
+    @app.post("/api/audio/test", dependencies=[Depends(auth)])
+    def test_audio(b: AudioTestBody):
+        """Real capture / real playback on the chosen device, one at a time. Muted mic is respected: no capture while muted."""
+        if audio is None:
+            raise HTTPException(404, "audio manager not attached")
+        devs = {d.name: d for d in audio.list_devices()}
+        dev = devs.get(b.device) if b.device else None
+        if b.device and dev is None:
+            raise HTTPException(422, "unknown device")
+        if b.kind == "input":
+            if getattr(controller, "mic_muted", False):
+                return {"ok": False, "device": b.device, "error": "microphone is muted"}
+            res = audio.test_input(dev)
+        else:
+            res = audio.test_output(dev)
+        audio.emit("test_" + b.kind, ok=res.get("ok"), name=res.get("device"), level=res.get("level_dbfs"), error=res.get("error"))
+        return res
 
     @app.get("/api/memory", dependencies=[Depends(auth)])
     def get_memory():

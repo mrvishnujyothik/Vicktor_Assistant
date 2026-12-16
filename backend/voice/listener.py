@@ -78,20 +78,29 @@ class Listener:
         devices change (Bluetooth connects, USB unplugged, default input switched) or it fails."""
         changed = threading.Event()
         self.am.watch(lambda names: changed.set())
+        self.am.on_selection(changed.set)                  # picking another device on the dashboard re-opens the mic at once
+        told_none = False
         try:
             while not self._stop:
                 changed.clear()
                 self.am.refresh()
                 dev = self.am.input_device()
                 if dev is None:
-                    print("No input device available; waiting...", flush=True)
+                    self.am.note_active("input", None)
+                    if not told_none:
+                        told_none = True
+                        print("No microphone available: not listening. Connect one, or pick another input.", flush=True)
                     changed.wait(3.0)
                     continue
+                told_none = False
                 print(f"Using microphone: {dev.name} [{dev.transport}]", flush=True)
                 try:
                     self._stream_until(dev, changed)
-                except Exception as e:  # device vanished mid-stream, etc.
-                    print(f"Audio error ({e}); retrying...", flush=True)
+                except Exception as e:  # device vanished mid-stream, Bluetooth still connecting, permission refused ...
+                    print(f"Audio error ({type(e).__name__}: {e}); trying another input...", flush=True)
+                    self.am.mark_bad("input", dev)
+                    self.am.emit("error", side="input", name=dev.name, error=type(e).__name__)
+                    self.am.note_active("input", None)
                     time.sleep(1.0)
         finally:
             self.am.stop_watch()
@@ -105,6 +114,7 @@ class Listener:
 
         with self.am._sd.InputStream(device=dev.index, samplerate=SR, channels=1,
                                      blocksize=FRAME, dtype="float32", callback=cb):
+            self.am.note_active("input", dev)               # only announced once the stream has really opened
             while not self._stop and not changed.is_set():
                 try:
                     frame = self._q.get(timeout=0.5)

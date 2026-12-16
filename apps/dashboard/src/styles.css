@@ -137,3 +137,10 @@ kbd { font-family: var(--mono); font-size: 11px; padding: 1px 6px; border: 1px s
   .chat { order: 1; min-height: 62vh; } .stage { order: 2; padding-bottom: 14px; } .panels { order: 3; }
   .orb { min-height: 120px; max-height: 150px; } .hint { margin-bottom: 8px; }
 }
+
+.audio-ctl { display: grid; gap: 6px; margin-top: 10px; }
+.audio-ctl select { background: #0e1620; color: var(--text, #e6edf3); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 12px; width: 100%; }
+.audio-ctl select:focus-visible, .row-btns .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.row-btns { display: flex; gap: 8px; margin-top: 4px; } .row-btns .btn { flex: 1; font-size: 12px; padding: 6px 8px; }
+.events ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; max-height: 150px; overflow: auto; }
+.card .warn, .card dd.warn { color: var(--warn); }

@@ -105,7 +105,11 @@ def test_shared_memory_flows_vicktor_to_doom_and_into_claude(tmp_path):
     settle(a, spk)
     assert mem.count() == 1
     a.handle(H("Doom implement the voice diary idea"))                                    # the other assistant, same memory
-    settle(a, spk); time.sleep(0.2)
+    settle(a, spk)
+    for _ in range(40):                                                                   # wait for the merge window + Claude call, not a fixed nap
+        if any("voice diary with weekly summaries" in c for c in cl.sent):
+            break
+        time.sleep(0.1)
     assert a.persona_key == "doom"
     assert any("voice diary with weekly summaries" in c for c in cl.sent), cl.sent
 

@@ -107,6 +107,7 @@ class Speaker:
         self._thread: Optional[threading.Thread] = None
         self.persona = None  # a Persona overrides the voice settings in the config
         self.on_speaking = None  # optional callback(bool): audio started / finished (drives the UI)
+        self.on_unspoken = None  # optional callback(text): no speaker could play this sentence (show / notify it instead)
         self.lang_voice = None   # (voice, rate) overrides the persona voice, e.g. the macOS Kannada voice
         self.rate_scale = 1.0    # voice-mode / 'speak slowly' multiplier on the speaking rate
 
@@ -209,7 +210,7 @@ class Speaker:
                     audio = self.synth(sent, voice, rate, self.sr, **self._fx())
                     while not stop.is_set():
                         try:
-                            q.put(audio, timeout=0.05)
+                            q.put((audio, sent), timeout=0.05)
                             break
                         except queue.Full:
                             continue
@@ -233,13 +234,12 @@ class Speaker:
                     continue
                 if audio is None:
                     break
-                dev = self.am.output_device()
-                if dev is None:
-                    break
+                audio, sent = audio
                 if not self._speaking.is_set() and self.on_speaking:
                     self.on_speaking(True)
                 self._speaking.set()
-                self._play(audio, dev, stop)
+                if not self._play_with_failover(audio, stop) and not stop.is_set() and self.on_unspoken:
+                    self.on_unspoken(sent)                       # no speaker worked: the words still reach you as text
         except Exception as e:
             print(f"TTS error: {e}", flush=True)
         finally:
@@ -247,6 +247,33 @@ class Speaker:
             self._speaking.clear()
             if was and self.on_speaking:
                 self.on_speaking(False)
+
+    def _play_with_failover(self, audio: np.ndarray, stop: threading.Event) -> bool:
+        """Play on the best speaker; if it fails (unplugged mid-sentence, Bluetooth dropped) replay the sentence on the next one.
+        True = it was played (or you interrupted); False = no speaker could play it."""
+        tried = set()
+        for _ in range(4):
+            cands = [c for c in self.am.output_candidates() if c.name not in tried]
+            if not cands:
+                break
+            dev = cands[0]
+            try:
+                self._play(audio, dev, stop)
+                self.am.note_active("output", dev)
+                return True
+            except Exception as e:
+                if stop.is_set():
+                    return True
+                tried.add(dev.name)
+                self.am.mark_bad("output", dev)
+                nxt = cands[1].name if len(cands) > 1 else None
+                self.am.emit("fallback" if nxt else "output_failed", side="output", failed=dev.name, to=nxt, error=type(e).__name__)
+                try:
+                    self.am.refresh()                          # let PortAudio forget the vanished device
+                except Exception:
+                    pass
+        self.am.note_active("output", None)
+        return False
 
     def _play(self, audio: np.ndarray, dev, stop: threading.Event) -> None:
         """Play one rendered sentence. The thread that opens the stream is the only one that touches or closes it:

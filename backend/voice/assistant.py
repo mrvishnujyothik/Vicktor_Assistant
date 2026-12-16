@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import queue
 import re
+import subprocess
 
 import numpy as np
 import threading
@@ -92,6 +93,12 @@ class Assistant:
         self.automation, self.audit, self.bus = automation, audit, bus
         self.mic_muted = False
         self.memory, self.metrics = memory, metrics
+        self.notify_fn = self._desktop_notify                       # replaceable in tests
+        self._unspoken_buf, self._unspoken_timer, self._unspoken_lock = [], None, threading.Lock()
+        self._last_audio_note = {}
+        am.event_cb = self._audio_event
+        if hasattr(speaker, "on_unspoken"):
+            speaker.on_unspoken = self._unspoken
         self.mode, self.style, self.mood = MODES["normal"], Style(), Mood()
         self._base = {"rms": 0.06, "wps": 2.6, "pitch_cv": 0.18}      # your own usual loudness / pace / pitch movement (learned)
         self._t_req = None
@@ -402,6 +409,60 @@ class Assistant:
             pass                                                         # never let bookkeeping stop the action itself
         self._dispatch(act, h, self.clock())
 
+    # -- audio devices: changes, fallbacks, and never leaving you without an answer -----------------------------
+    _AUDIO_ERRORS = {"error", "output_failed", "input_unavailable", "output_unavailable", "text_fallback"}
+    _AUDIO_RECOVERIES = {"fallback", "device_connected", "input_active", "output_active"}
+
+    def _audio_event(self, ev: dict) -> None:
+        kind = ev.get("kind", "")
+        if self.metrics is not None:
+            what = f"{kind}: " + ", ".join(f"{k}={v}" for k, v in ev.items() if k not in ("t", "kind") and v)
+            if kind in self._AUDIO_ERRORS:
+                self.metrics.event("error", what)
+            elif kind in self._AUDIO_RECOVERIES and (kind in ("fallback", "device_connected") or ev.get("was")):
+                self.metrics.event("recovery", what)
+        self.log(f"[audio] {kind} {ev.get('name') or ev.get('failed') or ''} {('-> ' + ev['to']) if ev.get('to') else ''}".strip())
+        if kind == "input_unavailable":
+            self._desktop_notify_once("mic", "Vicktor can't hear you", "No microphone is available, so I'm not listening. Connect one or pick another input.")
+        threading.Thread(target=self._emit_audio_status, daemon=True, name="audio-status").start()
+
+    def _emit_audio_status(self) -> None:
+        try:
+            self._emit("audio", value=self.am.status())
+        except Exception:
+            pass
+
+    def _unspoken(self, text: str) -> None:
+        """No speaker could play this sentence. It is already on the dashboard; collect the sentences of this answer and raise one
+        macOS notification with all of it (rate-limited)."""
+        self.am.emit("text_fallback", text=text[:60])
+        with self._unspoken_lock:
+            self._unspoken_buf.append(text)
+            if self._unspoken_timer is None:
+                self._unspoken_timer = threading.Timer(0.8, self._flush_unspoken)
+                self._unspoken_timer.daemon = True
+                self._unspoken_timer.start()
+
+    def _flush_unspoken(self) -> None:
+        with self._unspoken_lock:
+            text, self._unspoken_buf, self._unspoken_timer = " ".join(self._unspoken_buf), [], None
+        self._desktop_notify_once("spk", f"{(self.persona_key or 'vicktor').title()} (no speaker available)", text)
+
+    def _desktop_notify_once(self, key: str, title: str, text: str, every: float = 20.0) -> None:
+        now = self.clock()
+        if now - self._last_audio_note.get(key, -1e9) >= every:
+            self._last_audio_note[key] = now
+            self.notify_fn(title, text)
+
+    @staticmethod
+    def _desktop_notify(title: str, text: str) -> None:
+        clean = lambda x, n: re.sub(r'[\\"\x00-\x1f]', " ", x)[:n]            # fixed template, quotes and control characters removed
+        try:
+            subprocess.run(["osascript", "-e", f'display notification "{clean(text, 180)}" with title "{clean(title, 60)}"'],
+                           capture_output=True, timeout=5)
+        except Exception:
+            pass
+
     # -- voice modes, speaking style, mood hint, shared-memory context --------------------------------------
     def set_mode(self, key: str) -> None:
         self.mode = MODES[key]
@@ -533,7 +594,7 @@ class Assistant:
             answer = self.responder.reply(command)
             self.log(f"{self.persona_key or 'vicktor'}: {answer}")
             self._emit("reply", text=answer, persona=self.persona_key)
-            self._speak(answer)
+            self._speak(answer, show=False)
             return
         if unsure and hasattr(self.responder, "unsure_next"):
             self.responder.unsure_next = True                   # Claude is told to ask 'Did you mean…?' rather than guess
@@ -621,7 +682,7 @@ class Assistant:
             self.audit.write("action", kind=act.kind, params=shown, risk=act.risk,
                              speaker=h.speaker, persona=self.persona_key, result=result)
         if result:
-            self._speak(f"{self.responder.phrase('ack', 'Done.')} {result}")
+            self._speak(f"{self.responder.phrase('ack', 'Done.')} {result}", show=False)
         self.active_until = self.clock() + self.follow_window
 
     def _notify(self, text: str) -> None:
@@ -647,7 +708,9 @@ class Assistant:
     def emergency_stop(self) -> None:
         self.go_silent()
 
-    def _speak(self, text: str) -> None:
+    def _speak(self, text: str, show: bool = True) -> None:
+        if show:
+            self._emit("reply", text=text, persona=self.persona_key)      # always on screen too: a missing speaker never means no answer
         self.speaker.say(text, block=False)
         self._resume_at = self.clock() + 0.5
 

@@ -178,3 +178,14 @@ Run both personas at once: `scripts/enroll.py` once, then `scripts/assistant.py`
 - **Claude as interpreter:** when the built-in phrases do not match, Claude may reply with one line `ACTION: <fixed phrase>`; the system runs that
   phrase through the same allowlist, risk rules and spoken confirmations as any command (Claude can pick actions, not invent them).
   Wordings that worked are saved in `data/training/aliases.json` (owner-only) and run instantly, without Claude, next time.
+
+## Any microphone, any speaker
+- **Selection modes** (dashboard "Audio devices" card, or `audio_mode` in `config/voice_settings.yaml`): *auto* keeps whatever macOS is using and, if it
+  disappears, switches to the best other device (USB, Bluetooth, monitor, built-in); *preferred* tries your saved names first; *manual* uses exactly the
+  input and output you picked and never substitutes silently. Input and output are chosen independently; choices are saved in `data/audio_prefs.json`.
+  No brand is hard-coded.
+- **Failover:** if a speaker fails mid-sentence (unplugged, Bluetooth dropped) the sentence is replayed on the next speaker and the change is shown in the
+  device history. If no speaker works, the answer still appears on the dashboard and as a macOS notification. If no microphone exists it says so
+  (banner + notification) instead of pretending to listen. Conversation state is untouched by device changes; Vicktor/Doom switching never touches audio.
+- **Check real hardware:** `scripts/audio_check.py [--latency]` records from every microphone, plays a chime to every speaker while a microphone listens,
+  forces a real PortAudio failure to exercise failover, and times first sound per speaker. "Accepted" is not "audible": it reports both.

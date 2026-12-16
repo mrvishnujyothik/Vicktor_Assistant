@@ -44,3 +44,16 @@ export const api = {
   confirm: (ok: boolean) => post("/api/confirm", { ok }),
   say: (text: string) => post("/api/say", { text }),
 };
+
+export async function postJson<T = unknown>(path: string, body?: unknown): Promise<{ ok: boolean; status: number; data: T | null }> {
+  try {
+    const r = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Vicktor-Token": getToken() },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { ok: r.ok, status: r.status, data: r.ok ? ((await r.json()) as T) : null };
+  } catch {
+    return { ok: false, status: 0, data: null };
+  }
+}

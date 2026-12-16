@@ -8,7 +8,8 @@
 #   4. first available device
 input_device: null
 output_device: null
-preferred_devices: ["EMEET"]  # EMEET speakerphone first (hardware echo cancellation = full duplex); else system default
+preferred_devices: []          # names to try first in "preferred" mode, e.g. ["AirPods", "USB"]; empty = no brand is favoured
+audio_mode: auto               # auto (follow macOS, fall back to the best other device) | preferred | manual; changeable from the dashboard
 follow_system_default: true
 sample_rate: 16000           # 16 kHz mono is what STT/VAD engines expect
 channels_in: 1

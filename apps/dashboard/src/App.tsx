@@ -96,10 +96,14 @@ export function App() {
     if (await act("Command", () => api.say(t))) setText("");   // keep what you typed if it was not delivered
   };
   const ignoredCount = view.entries.filter((e) => e.kind === "user" && e.ignored).length;
+  const noMic = view.connected && view.audio && view.audio.input === null;
+  const noSpk = view.connected && view.audio && view.audio.output === null;
   const banner = view.authFailed
     ? { bad: true, text: "Session expired — open the link from your terminal.", retry: false }
     : offline
       ? { bad: true, text: view.serverUp === false ? "The assistant isn’t running (or is restarting)." : "Reconnecting to the assistant…", retry: true }
+      : noMic ? { bad: true, text: "No microphone available — I can't hear you. Connect one, or pick another input in the Audio card.", retry: false }
+      : noSpk ? { bad: false, text: "No speaker available — my answers appear here as text (and as macOS notifications).", retry: false }
       : stuck ? { bad: false, text: "Still starting after 20 s. Check the terminal for errors (a voice or model may be failing to load).", retry: true } : null;
 
   return (

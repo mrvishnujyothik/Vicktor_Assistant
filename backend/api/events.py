@@ -10,7 +10,7 @@ from collections import deque
 from typing import Callable, Dict, List
 
 KEEP_IN_HISTORY = {"heard", "reply", "action", "task", "persona", "note"}
-STATE_KEYS = {"state", "persona", "muted", "devices", "pending", "task", "gate", "mode", "mood", "metrics", "brain", "style", "memory"}
+STATE_KEYS = {"state", "persona", "muted", "devices", "pending", "task", "gate", "mode", "mood", "metrics", "brain", "style", "memory", "audio"}
 
 
 class EventBus:
@@ -22,7 +22,7 @@ class EventBus:
         self.state: Dict[str, object] = {"state": "starting", "persona": "vicktor", "muted": False,
                                          "pending": None, "task": None, "devices": {}, "gate": {},
                                          "mode": {"key": "normal", "label": "Normal"}, "mood": {"label": "unclear", "confidence": 0.0, "stated": False},
-                                         "metrics": None, "brain": {"ok": True, "detail": ""}, "style": {}, "memory": {"count": 0}}
+                                         "metrics": None, "brain": {"ok": True, "detail": ""}, "style": {}, "memory": {"count": 0}, "audio": None}
         self._subs: List[Callable[[dict], None]] = []
         self._lock = threading.Lock()
         self._last_level = 0.0
