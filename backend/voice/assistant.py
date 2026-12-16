@@ -11,6 +11,8 @@ from .listener import Heard, Listener
 
 STOP_WORDS = re.compile(r"^(stop|cancel|quiet|shut up|never ?mind|be quiet)\b")
 SWITCH = re.compile(r"^(?:please )?(?:switch|change|go) (?:over )?to (?:the )?(?:(doom)|(vicktor|jarvis))(?: mode| voice)?\b")
+QUIET_WORDS = re.compile(r"(\bdon'?t (talk|speak|say anything|respond|answer)|\bdo not (talk|speak|respond|answer)|\bstay (quiet|silent)|"
+                         r"\b(be|go) (quiet|silent)\b.*\buntil|\buntil i call|\bmute yourself|\bsilent mode)")
 SLEEP_WORDS = re.compile(r"\b(that'?s all|goodbye|good bye|go to sleep)\b")
 
 
@@ -112,6 +114,14 @@ class Assistant:
         if SLEEP_WORDS.search(command.lower()):
             self.active_until = 0.0
             self._speak(self.responder.phrase("sleep", "Okay. Say Vicktor when you need me."))
+            return
+        if QUIET_WORDS.search(command.lower()):                 # silent standby until you say a wake name
+            self.speaker.stop()
+            self.active_until = 0.0
+            self.pending = None
+            self.log("(standing by silently until called)")
+            if self.audit:
+                self.audit.write("quiet", speaker=h.speaker)
             return
         act = parse_action(command) if self.automation else None
         if act is not None:

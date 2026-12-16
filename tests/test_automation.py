@@ -322,3 +322,15 @@ def test_media_window_git_and_files(tmp_path):
     assert c2.execute(parse("git status")) == "2 files have changed since the last commit."
     f = Rec(f"{tmp_path}/Documents/budget.xlsx\n/etc/passwd\n"); c3 = ctl(tmp_path, f)
     assert "budget.xlsx" in c3.execute(parse("find file budget")) and "passwd" not in c3.execute(parse("find file budget"))
+
+
+def test_quiet_until_called_goes_silent_and_wake_name_resumes(tmp_path):
+    t = [0.0]; a, spk, mac = build(tmp_path, t)
+    for phrase in ("until I call you please don't talk", "stay quiet", "be quiet until I call you"):
+        a.active_until = 1e9
+        a.handle(H(phrase))
+        assert spk.said == [] and a.active_until == 0.0           # no reply at all
+        a.handle(H("what time is it"))                            # no wake name -> still silent
+        assert spk.said == []
+    a.handle(H("Vicktor what time is it"))
+    assert len(spk.said) == 1
