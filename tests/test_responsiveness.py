@@ -226,3 +226,44 @@ def test_normalize_peak_lifts_quiet_speech_but_not_silence():
     assert abs(np.abs(normalize_peak(quiet)).max() - 0.4) < 0.05 or np.abs(normalize_peak(quiet)).max() > 0.3
     silence = np.full(16000, 0.001, np.float32)
     assert np.allclose(normalize_peak(silence), silence)
+
+
+# ---------------- crash regression: one thread owns each output stream ------------------------------
+class OutStream:
+    log = []
+    def __init__(self, **kw): self.writes, self.thread = 0, threading.get_ident(); OutStream.log.append(("open", kw["latency"]))
+    def __enter__(self): return self
+    def __exit__(self, *a): OutStream.log.append(("close", threading.get_ident() == self.thread))
+    def write(self, x): self.writes += 1; time.sleep(0.01)
+    def abort(self): OutStream.log.append(("abort",))
+    def stop(self): OutStream.log.append(("stop",))
+
+
+class SDWithStream(FakeSD):
+    OutputStream = OutStream
+    def play(self, *a, **k): raise AssertionError("global sd.play() must not be used")
+    def stop(self): raise AssertionError("global sd.stop() must not be used")
+
+
+def test_playback_uses_its_own_stream_and_interrupt_never_touches_it_from_another_thread():
+    OutStream.log.clear()
+    sd = SDWithStream(EMEET, default=(1, 2))
+    sp = Speaker(AudioManager(CFG, sd, transports=TR), synth_fn=lambda t, v, r, sr, **k: np.zeros(int(sr * 2.0), np.float32))
+    sp.say_stream(iter(["A long sentence."]), block=False)
+    time.sleep(0.3)
+    sp.stop()
+    assert ("abort",) in OutStream.log and ("close", True) in OutStream.log        # closed by the thread that opened it
+    sp.say_stream(iter(["Short."]), block=False); sp._thread.join(3)
+    assert ("stop",) in OutStream.log                                              # finished sentences drain, not abort
+
+
+def test_audio_refresh_waits_while_a_stream_is_open():
+    am = AudioManager(CFG, FakeSD(EMEET, default=(1, 2)), transports=TR)
+    done = []
+    with am.pa_lock:
+        t = threading.Thread(target=lambda: (setattr(am._sd, "_terminate", lambda: done.append("t"), ) or am.refresh()), daemon=True)
+        am._sd._initialize = lambda: done.append("i")
+        t.start(); time.sleep(0.1)
+        assert done == []                                                          # PortAudio not re-initialised under a live stream
+    t.join(1)
+    assert done == ["t", "i"]

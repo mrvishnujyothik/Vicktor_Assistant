@@ -70,14 +70,18 @@ class AudioManager:
             raise RuntimeError("sounddevice/PortAudio unavailable")
         self._transport_fn = transports if transports is not None else system_transports
         self._watch_stop = threading.Event()
+        # Held while an output stream is open. PortAudio must never be re-initialised under a live stream (that
+        # freed memory the audio thread still used and crashed the whole process), so refresh() waits for it.
+        self.pa_lock = threading.RLock()
 
     # -- discovery ---------------------------------------------------------
     def refresh(self) -> None:
         """PortAudio caches its device list; re-init to see hot-plugged devices.
         Only call while no stream is open."""
         if hasattr(self._sd, "_terminate"):
-            self._sd._terminate()
-            self._sd._initialize()
+            with self.pa_lock:
+                self._sd._terminate()
+                self._sd._initialize()
 
     def list_devices(self) -> List[AudioDevice]:
         tr = self._transport_fn()

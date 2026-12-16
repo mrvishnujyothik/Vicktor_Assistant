@@ -233,13 +233,7 @@ class Speaker:
                 if not self._speaking.is_set() and self.on_speaking:
                     self.on_speaking(True)
                 self._speaking.set()
-                self.am._sd.play(audio, samplerate=self.sr, device=dev.index)
-                end, waited = len(audio) / self.sr, 0.0
-                while waited < end + 0.03 and not stop.is_set():
-                    stop.wait(0.02)
-                    waited += 0.02
-                if stop.is_set():
-                    self.am._sd.stop()
+                self._play(audio, dev, stop)
         except Exception as e:
             print(f"TTS error: {e}", flush=True)
         finally:
@@ -248,12 +242,35 @@ class Speaker:
             if was and self.on_speaking:
                 self.on_speaking(False)
 
+    def _play(self, audio: np.ndarray, dev, stop: threading.Event) -> None:
+        """Play one rendered sentence. The thread that opens the stream is the only one that touches or closes it:
+        stop() just raises the flag and we abort between 40 ms chunks (the old shared sd.play()/sd.stop() let two
+        threads close the same stream, which corrupted memory and crashed the process)."""
+        sd = self.am._sd
+        if not hasattr(sd, "OutputStream"):            # test doubles
+            sd.play(audio, samplerate=self.sr, device=dev.index)
+            end, waited = len(audio) / self.sr, 0.0
+            while waited < end + 0.03 and not stop.is_set():
+                stop.wait(0.02)
+                waited += 0.02
+            if stop.is_set():
+                sd.stop()
+            return
+        chunk = int(self.sr * 0.04)
+        with self.am.pa_lock:
+            with sd.OutputStream(samplerate=self.sr, device=dev.index, channels=1, dtype="float32", latency="low") as out:
+                aborted = False
+                for i in range(0, len(audio), chunk):
+                    if stop.is_set():
+                        out.abort()
+                        aborted = True
+                        break
+                    out.write(np.ascontiguousarray(audio[i:i + chunk], dtype=np.float32).reshape(-1, 1))
+                if not aborted:
+                    out.stop()                          # let the buffered tail finish playing
+
     def stop(self) -> None:
         """Interrupt speech immediately."""
         self._stop.set()
-        try:
-            self.am._sd.stop()
-        except Exception:
-            pass
         if self._thread and self._thread is not threading.current_thread():
             self._thread.join(timeout=1.0)
