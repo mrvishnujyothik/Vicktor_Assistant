@@ -24,7 +24,7 @@ SLEEP_WORDS = re.compile(r"\b(that'?s all|goodbye|good bye|go to sleep)\b")
 class Assistant:
     def __init__(self, am, stt, vad, speaker, responder, match: Callable,
                  clock: Callable[[], float] = time.monotonic, log: Callable = print,
-                 verifier=None, automation=None, audit=None):
+                 verifier=None, automation=None, audit=None, bus=None):
         self.am, self.speaker, self.responder, self.match = am, speaker, responder, match
         self.clock, self.log = clock, log
         # Continuous mode: once woken, keep answering until you say "stop" (or sit idle for a long while).
@@ -52,11 +52,15 @@ class Assistant:
         self.listener = Listener(am, stt, vad, self.handle, match, muted=self._muted,
                                  on_speech_start=self._speech_started,
                                  verify=verifier.verify if verifier else None,
+                                 on_level=self._level,
                                  seg_kwargs={"end_silence_ms": int(am.config.get("end_silence_ms", 450)),
                                              "start_frames": int(am.config.get("start_frames", 2)),
                                              "max_utterance_s": float(am.config.get("max_utterance_s", 45))})
         self.gated = verifier is not None
-        self.automation, self.audit = automation, audit
+        if hasattr(speaker, "on_speaking"):
+            speaker.on_speaking = self._speaking_changed
+        self.automation, self.audit, self.bus = automation, audit, bus
+        self.mic_muted = False
         self.pending = None            # (Action, expires_at) awaiting a spoken yes/no
         self._last_denied = -1e9
         if automation is not None and getattr(automation, "on_stop", None) is None:
@@ -64,8 +68,63 @@ class Assistant:
         if automation is not None and getattr(automation, "notify", None) is None:
             automation.notify = self._notify
 
+    # -- UI bridge ------------------------------------------------------------------------------------
+    def _emit(self, type: str, **data) -> None:
+        if self.bus is not None:
+            self.bus.emit(type, **data)
+
+    def _state(self, value: str) -> None:
+        self._emit("state", value=value)
+
+    def _level(self, rms: float) -> None:
+        if self.bus is not None and not self.mic_muted:
+            self.bus.emit("level", v=min(1.0, rms * 12))
+
+    def _speaking_changed(self, speaking: bool) -> None:
+        if speaking:
+            self._state("speaking")
+        else:
+            self._state("thinking" if self._inflight else ("listening" if self.active_until > self.clock() else "standby"))
+
+    def ui_set_persona(self, key: str) -> None:
+        self.set_persona(key)
+        self._speak(self.responder.phrase("ready", "Ready."))
+
+    def ui_stop(self) -> None:
+        self.cancel_response()
+        self.emergency_stop()
+        if self.automation is not None and getattr(self.automation, "agent", None) is not None:
+            self.automation.agent.cancel()
+        self._state("standby")
+
+    def ui_mute(self, muted: bool) -> None:
+        self.mic_muted = bool(muted)
+        self._emit("muted", value=self.mic_muted)
+        if muted:
+            self.listener.seg.reset()
+        self._state("muted" if muted else ("listening" if self.active_until > self.clock() else "standby"))
+
+    def ui_confirm(self, ok: bool) -> None:
+        if self.pending is None:
+            return
+        self.handle(self._synthetic("yes" if ok else "no"))
+
+    def ui_text(self, text: str) -> None:
+        """A command typed in the UI: same path as speech, treated as coming from you."""
+        m = self.match(text)
+        h = self._synthetic(text)
+        if m:
+            h.woke, h.command, h.score = True, m[0], m[1]
+            h.persona = m[2] if len(m) > 2 else None
+        self.handle(h)
+
+    def _synthetic(self, text: str) -> Heard:
+        return Heard(text, False, "", 0.0, 0.0, 0.0, self.am.config.get("speaker_profile", "owner"), 1.0, "verified")
+
     # Don't hear ourselves: mute while speaking (unless barge-in is on) plus a short tail.
     def _muted(self) -> bool:
+        if self.mic_muted:
+            return True
         if self.speaker.is_speaking:
             self._resume_at = self.clock() + 0.5
             return not self.barge_in
@@ -76,6 +135,7 @@ class Assistant:
         speaking = self.speaker.is_speaking
         if (speaking and self.barge_in) or (self._inflight and not speaking):
             self.cancel_response()
+            self._state("listening")
             self.log("(interrupted)")
 
     def cancel_response(self) -> None:
@@ -93,10 +153,13 @@ class Assistant:
         if hasattr(self.speaker, "set_persona"):
             self.speaker.set_persona(PERSONAS.get(key))
         self.log(f"[persona: {key}]")
+        self._emit("persona", value=key)
 
     def handle(self, h: Heard) -> None:
         now = self.clock()
         in_conversation = now < self.active_until
+        self._emit("heard", text=h.text, woke=h.woke, speaker=h.speaker, score=h.speaker_score, status=h.speaker_status,
+                   accepted=bool(h.woke or in_conversation), persona=h.persona)
         if h.woke:
             command = h.command
         elif in_conversation:
@@ -112,6 +175,7 @@ class Assistant:
             # Unknown / uncertain voice: ignore, except the harmless 'stop' (also for clips too short to verify).
             if not (STOP_WORDS.match(command.strip().lower()) and h.speaker_status in ("too_short", "uncertain")):
                 self.log(f"voice not recognised ({h.speaker_status}, score {h.speaker_score}); ignoring: {h.text!r}")
+                self._emit("note", text=f"Ignored an unrecognised voice (score {h.speaker_score})", level="warn")
                 if self.audit:
                     self.audit.write("denied", status=h.speaker_status, score=h.speaker_score, heard=h.text)
                 if h.woke and h.speaker_status == "unknown" and now - self._last_denied > 30:
@@ -134,6 +198,7 @@ class Assistant:
         if self.pending and now < self.pending[1]:
             act, _ = self.pending
             self.pending = None
+            self._emit("pending", value=None)
             if YES.match(command.strip().lower()):
                 self._run(act, h)
                 return
@@ -167,6 +232,8 @@ class Assistant:
             self._cancel_held()
             if act.risk == CONFIRM:
                 self.pending = (act, now + 15)
+                self._emit("pending", value={"kind": act.kind, "describe": act.describe, "expires": 15})
+                threading.Timer(15.5, lambda a=act: self._expire_pending(a)).start()
                 self.active_until = now + 15
                 self._speak(self.responder.phrase("confirm", "Shall I {what}?", what=act.describe))
                 if self.audit:
@@ -214,11 +281,13 @@ class Assistant:
         thinking, and a newer utterance (or you talking over it) cancels this answer."""
         self._gen += 1
         gen = self._gen
+        self._state("thinking")
         quick = getattr(self.responder, "client", True) is None or (
             hasattr(self.responder, "local") and self.responder.local(command) is not None)
         if quick:                                              # instant local answer: no threads, no waiting
             answer = self.responder.reply(command)
             self.log(f"{self.persona_key or 'vicktor'}: {answer}")
+            self._emit("reply", text=answer, persona=self.persona_key)
             self._speak(answer)
             return
         stream = (self.responder.reply_stream(command) if hasattr(self.responder, "reply_stream")
@@ -254,6 +323,7 @@ class Assistant:
                     if item is END or self._gen != gen:
                         return
                     self.log(f"{self.persona_key or 'vicktor'}: {item}")
+                    self._emit("reply", text=item, persona=self.persona_key, partial=True)
                     yield item
             finally:
                 if self._gen == gen:
@@ -266,8 +336,16 @@ class Assistant:
         self.speaker.say_stream(sentences(), block=False)
         self._resume_at = self.clock() + 0.5
 
+    def _expire_pending(self, act) -> None:
+        if self.pending is not None and self.pending[0] is act and self.clock() >= self.pending[1]:
+            self.pending = None
+            self._emit("pending", value=None)
+
     def _run(self, act, h) -> None:
         result = self.automation.execute(act)
+        self._emit("action", kind=act.kind, describe=act.describe, result=result)
+        if act.kind == "agent_task" and result.startswith("On it"):
+            self._emit("task", value={"status": "running", "text": act.params.get("task", "")})
         self.log(f"action: {act.kind} {act.params} -> {result}")
         if self.audit:
             self.audit.write("action", kind=act.kind, params=act.params, risk=act.risk,
@@ -279,6 +357,7 @@ class Assistant:
     def _notify(self, text: str) -> None:
         """A background job (coding agent) finished: tell the user, in the current persona."""
         self.log(f"agent: {text}")
+        self._emit("task", value={"status": "done", "text": text})
         if self.audit:
             self.audit.write("agent_done", summary=text)
         self._speak(f"{self.responder.phrase('ack', 'Done.')} {text}")

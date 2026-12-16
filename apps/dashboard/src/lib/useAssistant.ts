@@ -1,0 +1,134 @@
+import { useEffect, useRef, useState } from "react";
+import { getToken } from "./api";
+import type { Entry, Persona, ViewState } from "./types";
+
+export interface Meter {
+  level: number; // smoothed 0..1
+  bars: number[]; // rolling history for the waveform strip
+}
+
+const INITIAL: ViewState = {
+  connected: false,
+  state: "starting",
+  persona: "vicktor",
+  muted: false,
+  devices: {},
+  gate: {},
+  pending: null,
+  task: null,
+  system: null,
+  entries: [],
+};
+
+let nextId = 1;
+type Raw = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+function toEntries(history: Raw[]): Entry[] {
+  const out: Entry[] = [];
+  for (const ev of history) apply(out, ev);
+  return out;
+}
+
+/** Fold one history/live event into the conversation list. */
+function apply(entries: Entry[], ev: Raw): Entry[] {
+  const ts = (ev.ts ?? Date.now() / 1000) * 1000;
+  switch (ev.type) {
+    case "heard":
+      entries.push({
+        id: nextId++, kind: "user", text: String(ev.text ?? ""), ts, speaker: ev.speaker ?? null,
+        score: Number(ev.score ?? 0), status: String(ev.status ?? ""), ignored: ev.accepted === false,
+      });
+      break;
+    case "reply": {
+      const last = entries[entries.length - 1];
+      const persona = (ev.persona === "doom" ? "doom" : "vicktor") as Persona;
+      if (ev.partial && last && last.kind === "assistant" && ts - last.ts < 20000) {
+        entries[entries.length - 1] = { ...last, text: `${last.text} ${ev.text}`, ts };
+      } else {
+        entries.push({ id: nextId++, kind: "assistant", text: String(ev.text ?? ""), ts, persona });
+      }
+      break;
+    }
+    case "action":
+      entries.push({ id: nextId++, kind: "action", text: String(ev.result ?? ""), ts, label: String(ev.describe ?? ev.kind ?? "") });
+      break;
+    case "note":
+      entries.push({ id: nextId++, kind: "note", text: String(ev.text ?? ""), ts, warn: ev.level === "warn" });
+      break;
+  }
+  return entries.slice(-200);
+}
+
+export function useAssistant(): { view: ViewState; meter: React.MutableRefObject<Meter> } {
+  const [view, setView] = useState<ViewState>(INITIAL);
+  const meter = useRef<Meter>({ level: 0, bars: new Array(96).fill(0) });
+
+  useEffect(() => {
+    let ws: WebSocket | null = null;
+    let timer: number | undefined;
+    let closed = false;
+    let attempt = 0;
+
+    const connect = () => {
+      const proto = window.location.protocol === "https:" ? "wss" : "ws";
+      ws = new WebSocket(`${proto}://${window.location.host}/ws?token=${encodeURIComponent(getToken())}`);
+      ws.onopen = () => {
+        attempt = 0;
+        setView((v) => ({ ...v, connected: true }));
+      };
+      ws.onclose = () => {
+        setView((v) => ({ ...v, connected: false, state: "starting" }));
+        if (!closed) {
+          attempt += 1;
+          timer = window.setTimeout(connect, Math.min(5000, 400 * attempt));
+        }
+      };
+      ws.onmessage = (m) => {
+        const ev: Raw = JSON.parse(m.data);
+        if (ev.type === "level") {
+          meter.current.level = Number(ev.v ?? 0);
+          return;
+        }
+        setView((v) => {
+          switch (ev.type) {
+            case "snapshot": {
+              const s = ev.state ?? {};
+              return {
+                ...v, connected: true, state: s.state ?? v.state, persona: s.persona ?? v.persona, muted: !!s.muted,
+                devices: s.devices ?? {}, gate: s.gate ?? {}, task: s.task ?? null,
+                pending: s.pending ? { ...s.pending, at: Date.now() } : null, entries: toEntries(ev.history ?? []),
+              };
+            }
+            case "state": return { ...v, state: ev.value };
+            case "persona": return { ...v, persona: ev.value };
+            case "muted": return { ...v, muted: !!ev.value };
+            case "devices": return { ...v, devices: ev.value ?? {} };
+            case "gate": return { ...v, gate: ev.value ?? {} };
+            case "pending": return { ...v, pending: ev.value ? { ...ev.value, at: Date.now() } : null };
+            case "task": return { ...v, task: ev.value ?? null };
+            case "system": return { ...v, system: { cpu: ev.cpu, mem: ev.mem } };
+            default: return { ...v, entries: apply([...v.entries], ev) };
+          }
+        });
+      };
+    };
+    connect();
+
+    // sample the level into the waveform history at a steady rate
+    const sampler = window.setInterval(() => {
+      const m = meter.current;
+      m.bars.push(m.level);
+      m.bars.shift();
+      m.level *= 0.82; // decay if no new frames arrive
+    }, 50);
+
+    return () => {
+      closed = true;
+      window.clearTimeout(timer);
+      window.clearInterval(sampler);
+      ws?.close();
+    };
+  }, []);
+
+  return { view, meter };
+}

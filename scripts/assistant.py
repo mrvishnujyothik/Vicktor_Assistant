@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Vicktor Phase 3: talk to it. Say 'Vicktor, what time is it?'  Ctrl+C to quit."""
 import argparse
+import secrets
 import sys
+import webbrowser
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -16,7 +18,9 @@ from backend.voice.speaker_identity import ProfileStore, SpeakerEncoder, Speaker
 from backend.voice.speech_to_text import WhisperSTT  # noqa: E402
 from backend.voice.text_to_speech import Speaker  # noqa: E402
 from backend.voice.vad import SileroVAD  # noqa: E402
-from backend.intelligence.personas import PERSONAS
+from backend.intelligence.personas import PERSONAS  # noqa: E402
+from backend.api.events import EventBus  # noqa: E402
+from backend.api.server import create_app, serve, start_system_monitor  # noqa: E402
 from backend.voice.wake_word import match_persona  # noqa: E402
 
 
@@ -26,6 +30,9 @@ def main():
     p.add_argument("--barge-in", action="store_true", help="let speech interrupt Vicktor")
     p.add_argument("--no-automation", action="store_true", help="conversation only; no Mac control")
     p.add_argument("--no-voice-gate", action="store_true", help="skip speaker verification")
+    p.add_argument("--no-ui", action="store_true", help="do not start the dashboard server")
+    p.add_argument("--ui-port", type=int, default=8765)
+    p.add_argument("--open", action="store_true", help="open the dashboard in your browser")
     a = p.parse_args()
     load_env()
     am = AudioManager()
@@ -50,8 +57,23 @@ def main():
         print(f"Voice gate ON: only '{prof.name}' can command Vicktor.")
     else:
         print("Voice gate OFF (no enrolled profile - run scripts/enroll.py).")
+    bus = None if a.no_ui else EventBus()
     asst = Assistant(am, WhisperSTT(a.model), SileroVAD(), speaker, resp, match_persona, verifier=verifier,
-                     automation=None if a.no_automation else mac, audit=AuditLog())
+                     automation=None if a.no_automation else mac, audit=AuditLog(), bus=bus)
+    if bus is not None:
+        token = secrets.token_urlsafe(24)
+        bus.emit("devices", value={"mic": am.input_device().name, "speaker": am.output_device().name,
+                                   "brain": resp.brain_name if resp.uses_claude else "Local rules only",
+                                   "duplex": asst.barge_in})
+        bus.emit("gate", value={"enabled": verifier is not None, "profile": prof.name if prof else None})
+        bus.emit("persona", value=start)
+        bus.emit("state", value="listening" if asst.active_until > asst.clock() else "standby")
+        serve(create_app(bus, asst, token), a.ui_port)
+        start_system_monitor(bus)
+        url = f"http://127.0.0.1:{a.ui_port}/?token={token}"
+        print(f"Dashboard: {url}")
+        if a.open:
+            webbrowser.open(url)
     asst.speaker.say(resp.phrase("ready", "Vicktor is ready."))
     print("Ready. 'Vicktor, ...' = Jarvis-style voice | 'Doom, ...' = enhanced assistant, Doom voice")
     try:

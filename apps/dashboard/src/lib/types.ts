@@ -1,0 +1,46 @@
+export type Persona = "vicktor" | "doom";
+export type AssistantState = "starting" | "standby" | "listening" | "thinking" | "speaking" | "muted";
+
+export interface Devices {
+  mic?: string;
+  speaker?: string;
+  brain?: string;
+  duplex?: boolean;
+}
+export interface Gate {
+  enabled?: boolean;
+  profile?: string | null;
+}
+export interface Pending {
+  kind: string;
+  describe: string;
+  expires: number;
+  at: number; // client receive time (ms)
+}
+export interface TaskInfo {
+  status: "running" | "done";
+  text: string;
+}
+export interface SystemStats {
+  cpu: number;
+  mem: number;
+}
+
+export type Entry =
+  | { id: number; kind: "user"; text: string; ts: number; speaker: string | null; score: number; status: string; ignored: boolean }
+  | { id: number; kind: "assistant"; text: string; ts: number; persona: Persona }
+  | { id: number; kind: "action"; text: string; ts: number; label: string }
+  | { id: number; kind: "note"; text: string; ts: number; warn: boolean };
+
+export interface ViewState {
+  connected: boolean;
+  state: AssistantState;
+  persona: Persona;
+  muted: boolean;
+  devices: Devices;
+  gate: Gate;
+  pending: Pending | null;
+  task: TaskInfo | null;
+  system: SystemStats | null;
+  entries: Entry[];
+}

@@ -71,6 +71,15 @@ Devices: by default Vicktor follows whatever macOS has selected. Pin devices in
 `["AirPods", "EMEET"]`). `listen.py --input "AirPods Pro"` overrides for one run. The listener re-opens
 the mic automatically when you connect/disconnect a device or change the default input.
 
+## Dashboard (the console)
+`scripts/assistant.py` starts a local dashboard and prints `Dashboard: http://127.0.0.1:8765/?token=...` (add `--open` to
+launch it). It shows the live voice orb and mic waveform, the conversation (what you said, what they answered, actions
+taken, ignored voices), the current voice with a Vicktor/Doom switch, mic and speaker, voice-gate status, the running
+coding task, Mac CPU/memory, and an on-screen Approve/Deny card for spoken confirmations. Buttons: mute mic, emergency
+stop, and a box to type a command. Preview without a mic: `.venv/bin/python scripts/ui_demo.py`.
+- Security: bound to 127.0.0.1, every call needs a random per-run token, and cross-site requests are rejected.
+- Build/rebuild the UI: `scripts/build_ui.sh` (React + TypeScript + Vite; `apps/dashboard`). `--no-ui` turns it off.
+
 ## Responsiveness
 - **Speaks while it thinks:** Claude answers stream in; the first sentence is spoken ~1.5 s after you stop talking, the
   next is rendered while the current one plays, and a short "One moment" covers slow answers.

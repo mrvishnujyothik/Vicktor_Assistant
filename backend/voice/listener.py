@@ -31,10 +31,12 @@ class Listener:
     def __init__(self, am: AudioManager, stt, vad, on_heard: Callable[[Heard], None],
                  match: Callable, muted: Optional[Callable[[], bool]] = None,
                  on_speech_start: Optional[Callable[[], None]] = None,
-                 verify: Optional[Callable] = None, seg_kwargs: Optional[dict] = None):
+                 verify: Optional[Callable] = None, seg_kwargs: Optional[dict] = None,
+                 on_level: Optional[Callable[[float], None]] = None):
         self.am, self.stt, self.on_heard, self.match = am, stt, on_heard, match
         self.seg = Segmenter(vad, **(seg_kwargs or {}))
         self.verify = verify
+        self.on_level = on_level
         self.on_speech_start = on_speech_start or (lambda: None)
         self.muted = muted or (lambda: False)  # lets later phases mute while TTS plays
         self._q: "queue.Queue[np.ndarray]" = queue.Queue(maxsize=200)
@@ -94,6 +96,8 @@ class Listener:
                     frame = self._q.get(timeout=0.5)
                 except queue.Empty:
                     continue
+                if self.on_level is not None:
+                    self.on_level(float(np.sqrt(np.mean(frame ** 2))))
                 if self.muted():
                     self.seg.reset()
                     continue

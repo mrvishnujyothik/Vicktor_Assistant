@@ -99,6 +99,7 @@ class Speaker:
         self._speaking = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self.persona = None  # a Persona overrides the voice settings in the config
+        self.on_speaking = None  # optional callback(bool): audio started / finished (drives the UI)
 
     def set_persona(self, persona) -> None:
         self.persona = persona
@@ -222,6 +223,8 @@ class Speaker:
                 dev = self.am.output_device()
                 if dev is None:
                     break
+                if not self._speaking.is_set() and self.on_speaking:
+                    self.on_speaking(True)
                 self._speaking.set()
                 self.am._sd.play(audio, samplerate=self.sr, device=dev.index)
                 end, waited = len(audio) / self.sr, 0.0
@@ -233,7 +236,10 @@ class Speaker:
         except Exception as e:
             print(f"TTS error: {e}", flush=True)
         finally:
+            was = self._speaking.is_set()
             self._speaking.clear()
+            if was and self.on_speaking:
+                self.on_speaking(False)
 
     def stop(self) -> None:
         """Interrupt speech immediately."""
