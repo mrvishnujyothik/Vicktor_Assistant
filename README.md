@@ -80,5 +80,11 @@ shell command, and every action is logged to `data/audit.log`.
 - Web & folders: "search for ...", "open github.com", "open my downloads folder"
 - Files: "create a folder called X on the desktop", "take a note saying ..." (approved folders only)
 - Claude Code: "open Claude Code in vicktor" (asks first; approved projects only, see `projects:` in the config)
+- Claude Code agent: "ask Claude to fix the failing tests in vicktor" or just "fix the bug in the code" (asks first; works
+  only inside approved projects; may read/edit files and run tests + read-only git; no commits, pushes, installs or other
+  shell; reports back by voice; full result saved in `data/agent_runs/`)
+- Dev: "run the tests" (asks first), "git status"
+- Files & apps: "find the file called budget", "open file budget", "pause the music", "next track", "minimize the window",
+  "full screen", "next tab", "type hello world" (asks first; never into a terminal)
 - Info: "what's the battery", "system status"; "emergency stop" halts everything.
 Run both personas at once: `scripts/enroll.py` once, then `scripts/assistant.py` ("Vicktor, ..." / "Doom, ...").

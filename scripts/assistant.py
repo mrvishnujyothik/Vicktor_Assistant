@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend.intelligence.response_generator import Responder, load_env  # noqa: E402
+from backend.automation.agent_runner import AgentRunner  # noqa: E402
 from backend.automation.mac_controller import MacController  # noqa: E402
 from backend.security.audit_logger import AuditLog  # noqa: E402
 from backend.voice.assistant import Assistant  # noqa: E402
@@ -37,7 +38,7 @@ def main():
     print(f"Mic: {am.input_device().name} | Speaker: {am.output_device().name} | "
           f"Brain: {resp.brain_name if resp.uses_claude else 'local rules only (log in to Claude Code or set ANTHROPIC_API_KEY)'}")
     root = Path(__file__).resolve().parents[1]
-    mac = MacController(projects={"vicktor": str(root), **(am.config.get("projects") or {})})
+    mac = MacController(projects={"vicktor": str(root), **(am.config.get("projects") or {})}, agent=AgentRunner())
     speaker = Speaker(am)
     speaker.set_persona(PERSONAS[start])
     verifier = None

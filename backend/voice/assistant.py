@@ -37,6 +37,8 @@ class Assistant:
         self._last_denied = -1e9
         if automation is not None and getattr(automation, "on_stop", None) is None:
             automation.on_stop = self.emergency_stop
+        if automation is not None and getattr(automation, "notify", None) is None:
+            automation.notify = self._notify
 
     # Don't hear ourselves: mute while speaking (unless barge-in is on) plus a short tail.
     def _muted(self) -> bool:
@@ -136,6 +138,13 @@ class Assistant:
         if result:
             self._speak(f"{self.responder.phrase('ack', 'Done.')} {result}")
         self.active_until = self.clock() + self.follow_window
+
+    def _notify(self, text: str) -> None:
+        """A background job (coding agent) finished: tell the user, in the current persona."""
+        self.log(f"agent: {text}")
+        if self.audit:
+            self.audit.write("agent_done", summary=text)
+        self._speak(f"{self.responder.phrase('ack', 'Done.')} {text}")
 
     def emergency_stop(self) -> None:
         self.speaker.stop()

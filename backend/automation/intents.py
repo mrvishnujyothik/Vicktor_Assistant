@@ -45,6 +45,36 @@ def parse(text: str) -> Optional[Action]:
         return Action("emergency_stop", SAFE, describe="stopping everything")
     if re.search(r"\b(take|capture|grab) (a |the )?screenshot\b|\bscreenshot\b", t):
         return Action("screenshot", SAFE, describe="taking a screenshot")
+    m = re.match(r"^(?:ask|tell|get|have|let) claude(?: code)? to (.+)$", t)
+    if m:
+        return _agent(m.group(1))
+    if re.match(r"^(?:run|start|execute) (?:the |all |my )?(?:unit )?tests?\b", t):
+        m = re.search(r"(?:in|for|on) (?:the )?([\w .-]+?)(?: project)?$", t)
+        return Action("run_tests", CONFIRM, {"project": m.group(1) if m else ""}, "run the tests")
+    if re.match(r"^(?:git status|what (?:has )?changed|show (?:me )?(?:the )?(?:git )?(?:status|changes|diff))\b", t):
+        return Action("git_status", SAFE, describe="checking what changed")
+    m = re.match(r"^(?:find|locate|search for) (?:the |my )?files? (?:named |called |with )?(.+)$", t)
+    if m:
+        return Action("find_file", SAFE, {"name": m.group(1)}, f"finding {m.group(1)}")
+    m = re.match(r"^open (?:the |my )?file (?:named |called )?(.+)$", t)
+    if m:
+        return Action("open_file", SAFE, {"name": m.group(1)}, f"opening {m.group(1)}")
+    if re.match(r"^(?:play|resume|pause|stop the music|next|skip|previous|go back)(?: (?:the |a )?(?:music|song|track|media|playback))?$", t) \
+            and not re.match(r"^go back$", t):
+        w = t.split()[0]
+        return Action("media", SAFE, {"cmd": {"play": "play", "resume": "play", "pause": "pause", "stop": "pause",
+                                              "next": "next", "skip": "next", "previous": "previous"}[w]},
+                      "controlling playback")
+    if re.match(r"^(?:minimi[sz]e|hide)(?: (?:this|the|current))?(?: window| app)?$", t):
+        return Action("window", SAFE, {"cmd": "minimize"}, "minimising the window")
+    if re.match(r"^(?:full ?screen|enter full ?screen|exit full ?screen|make it full ?screen)$", t):
+        return Action("window", SAFE, {"cmd": "fullscreen"}, "toggling full screen")
+    m = re.match(r"^(next|previous) tab$", t)
+    if m:
+        return Action("window", SAFE, {"cmd": m.group(1) + "_tab"}, f"going to the {m.group(1)} tab")
+    m = re.match(r"^(?:type|dictate|write out) (.+)$", text.strip(), re.I)
+    if m:
+        return Action("type_text", CONFIRM, {"text": m.group(1).strip()}, "type that into the front app")
     if re.search(r"\bunmute\b", t):
         return Action("volume", SAFE, {"mute": False}, "unmuting")
     if re.search(r"\bmute\b", t):
@@ -87,7 +117,18 @@ def parse(text: str) -> Optional[Action]:
     m = re.match(r"^(?:open|launch|start|switch to|bring up|go to) (?:the )?(.+?)(?: app| application)?$", t)
     if m:
         return Action("open_app", SAFE, {"app": m.group(1)}, f"opening {m.group(1)}")
+    if re.match(r"^(?:fix|create|build|write|refactor|add|implement|update|review|analy[sz]e|debug|document|generate|"
+                r"improve|optimi[sz]e|explain|summari[sz]e|investigate|check|test)\b.*\b(code|project|repo|repository|bug|"
+                r"tests?|function|file|app|script|module|readme|documentation|errors?)\b", t):
+        return _agent(t)                                  # coding-style request: hand it to Claude Code
     return None
+
+
+def _agent(task: str) -> Action:
+    m = re.match(r"^(.*\S) (?:in|for|on|inside) (?:the |my )?([\w .-]+?)(?: project| repo| repository)?$", task)
+    project = m.group(2) if m else ""
+    return Action("agent_task", CONFIRM, {"task": task, "project": project},
+                  f"have Claude Code do this: {task[:90]}")
 
 
 YES = re.compile(r"^(yes|yeah|yep|sure|confirm|confirmed|do it|go ahead|proceed|affirmative|please do|okay|ok)\b")

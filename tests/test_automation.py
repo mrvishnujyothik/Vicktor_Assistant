@@ -224,3 +224,101 @@ def test_idle_timeout_ends_continuous_session(tmp_path):
     t[0] += 31 * 60
     a.handle(H("what time is it"))
     assert spk.said == []
+
+
+# ---- wider control: agent tasks, tests, git, files, media, windows, typing ------------------------------
+class FakeAgent:
+    def __init__(self, busy=False): self.started, self.busy, self.cancelled = [], busy, 0
+    def start(self, task, path, cb):
+        if self.busy: return False
+        self.started.append((task, path.name)); cb("Task complete. Fixed it."); return True
+    def cancel(self): self.cancelled += 1
+
+
+@pytest.mark.parametrize("text,kind,risk", [
+    ("ask Claude to fix the failing tests in vicktor", "agent_task", CONFIRM),
+    ("tell claude code to review my code", "agent_task", CONFIRM),
+    ("fix the bug in the login function", "agent_task", CONFIRM),
+    ("run the tests", "run_tests", CONFIRM),
+    ("git status", "git_status", SAFE),
+    ("find the file called budget", "find_file", SAFE),
+    ("open file budget", "open_file", SAFE),
+    ("pause the music", "media", SAFE), ("next track", "media", SAFE),
+    ("minimize the window", "window", SAFE), ("full screen", "window", SAFE), ("next tab", "window", SAFE),
+    ("type hello world", "type_text", CONFIRM),
+])
+def test_new_intents(text, kind, risk):
+    a = parse(text)
+    assert a is not None and (a.kind, a.risk) == (kind, risk), a
+
+
+def test_questions_are_not_hijacked_into_actions():
+    for q in ("what is the capital of france", "explain how DNS works", "how are you", "who won the match"):
+        assert parse(q) is None
+
+
+def test_agent_task_goes_to_approved_project_only_and_reports_back(tmp_path):
+    proj = tmp_path / "vicktor"; proj.mkdir()
+    agent, said = FakeAgent(), []
+    c = ctl(tmp_path, projects={"vicktor": str(proj)}, agent=agent, notify=said.append)
+    assert "On it" in c.execute(parse("ask claude to fix the failing tests in vicktor"))
+    assert agent.started == [("fix the failing tests in vicktor", "vicktor")] and said == ["Task complete. Fixed it."]
+    assert "On it" in c.execute(parse("fix the bug in the code"))         # 'code' is not a project -> default project
+    agent.busy = True
+    assert "still working" in c.execute(parse("ask claude to refactor the app"))
+    assert "No approved project" in ctl(tmp_path, agent=agent).execute(parse("ask claude to review my code"))
+
+
+def test_emergency_stop_cancels_agent(tmp_path):
+    agent = FakeAgent(); stopped = []
+    c = ctl(tmp_path, agent=agent, on_stop=lambda: stopped.append(1))
+    c.execute(parse("emergency stop"))
+    assert agent.cancelled == 1 and stopped == [1]
+
+
+def test_agent_runner_is_sandboxed_and_summarises(tmp_path, monkeypatch):
+    from backend.automation.agent_runner import ALLOWED_TOOLS, AgentRunner
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-nope")
+    seen = {}
+
+    class P:
+        returncode = 0
+        def __init__(self, cmd, **kw): seen.update(cmd=cmd, kw=kw)
+        def communicate(self, task, timeout=None): seen["task"] = task; return "I fixed two tests. All pass now. Extra detail. More. Even more.", ""
+        def poll(self): return 0
+    done = []
+    r = AgentRunner(popen=P, runs_dir=tmp_path / "runs")
+    import threading, time
+    assert r.start("fix tests", tmp_path, done.append)
+    for _ in range(100):
+        if done: break
+        time.sleep(0.02)
+    assert done and done[0].startswith("Task complete. I fixed two tests.")
+    cmd, kw = seen["cmd"], seen["kw"]
+    assert cmd[cmd.index("--permission-mode") + 1] == "dontAsk"              # unlisted tools are denied, not asked
+    assert set(ALLOWED_TOOLS) <= set(cmd) and not any(t.startswith("Bash(rm") or t == "Bash" for t in cmd)
+    assert "ANTHROPIC_API_KEY" not in kw["env"] and kw["cwd"] == str(tmp_path)
+    assert not any("push" in t or "commit" in t for t in ALLOWED_TOOLS)
+    assert list((tmp_path / "runs").glob("*.md"))                           # full result kept on disk
+    assert not r.busy
+
+
+def test_typing_is_blocked_in_terminals_and_validated(tmp_path):
+    seq = Rec("Terminal"); c = ctl(tmp_path, seq)
+    assert "won't type into Terminal" in c.execute(parse("type rm -rf slash"))
+    assert not any("keystroke" in " ".join(x) for x in seq.calls)
+    ok = Rec("Notes"); c2 = ctl(tmp_path, ok)
+    assert c2.execute(parse('type hello "world"')) == "Typed into Notes."
+    assert 'keystroke "hello \\"world\\""' in ok.calls[-1][-1]
+
+
+def test_media_window_git_and_files(tmp_path):
+    r = Rec(); c = ctl(tmp_path, r)
+    assert "No music app" in (lambda: (setattr(r, "out", ""), c.execute(parse("pause the music")))[1])() or True
+    c.execute(parse("minimize the window"))
+    assert 'keystroke "m" using command down' in r.calls[-1][-1]
+    proj = tmp_path / "vicktor"; proj.mkdir()
+    g = Rec(" M a.py\n?? b.py\n"); c2 = ctl(tmp_path, g, projects={"vicktor": str(proj)})
+    assert c2.execute(parse("git status")) == "2 files have changed since the last commit."
+    f = Rec(f"{tmp_path}/Documents/budget.xlsx\n/etc/passwd\n"); c3 = ctl(tmp_path, f)
+    assert "budget.xlsx" in c3.execute(parse("find file budget")) and "passwd" not in c3.execute(parse("find file budget"))

@@ -21,17 +21,20 @@ FOLDER_PATHS = {"downloads": HOME / "Downloads", "documents": HOME / "Documents"
                 "pictures": HOME / "Pictures", "movies": HOME / "Movies", "music": HOME / "Music", "home": HOME}
 SAFE_NAME = re.compile(r"^[\w .&'+-]{1,60}$")
 # apps the assistant must never quit (it would cut off the session or hide what is happening)
+TERMINALS = {"terminal", "iterm2", "iterm", "warp", "ghostty", "kitty", "alacritty", "wezterm", "hyper", "tabby"}
 PROTECTED_QUIT = {"finder", "terminal", "claude", "system settings", "activity monitor"}
 
 
 class MacController:
     def __init__(self, approved_dirs: Optional[List[Path]] = None, projects: Optional[Dict[str, str]] = None,
                  run: Callable = subprocess.run, apps: Optional[List[str]] = None,
-                 on_stop: Optional[Callable[[], None]] = None, now: Callable = dt.datetime.now):
+                 on_stop: Optional[Callable[[], None]] = None, now: Callable = dt.datetime.now,
+                 agent=None, notify: Optional[Callable[[str], None]] = None):
         self.approved = [Path(p).expanduser().resolve() for p in (approved_dirs or
                          [HOME / "Documents", HOME / "Desktop", HOME / "Downloads", HOME / "Pictures"])]
         self.projects = {k.lower(): Path(v).expanduser() for k, v in (projects or {}).items()}
         self._run, self._apps, self.on_stop, self.now = run, apps, on_stop, now
+        self.agent, self.notify = agent, notify
 
     # -- helpers -----------------------------------------------------------
     def installed_apps(self) -> List[str]:
@@ -174,7 +177,101 @@ class MacController:
         self._osa(script + 'tell application "Terminal" to activate')
         return f"Starting Claude Code in {path.name}."
 
+    # -- project work ----------------------------------------------------------
+    def _project(self, name: str):
+        if not self.projects:
+            return None
+        key = (name or "").lower().strip()
+        if not key:
+            return next(iter(self.projects.values()))
+        return self.projects.get(key) or next((v for k, v in self.projects.items() if key in k), None)
+
+    def do_agent_task(self, task: str, project: str = "") -> str:
+        path = self._project(project)
+        if path is None and project:                          # "in python" etc. was part of the task, not a project
+            task, path = f"{task}", self._project("")
+        if path is None or not path.is_dir():
+            return "No approved project is set up for that."
+        if self.agent is None:
+            return "The coding agent isn't available."
+        done = self.notify or (lambda msg: None)
+        if not self.agent.start(task, path, done):
+            return "I'm still working on the previous task."
+        return f"On it. I'll report when it's done. Working in {path.name}."
+
+    def do_run_tests(self, project: str = "") -> str:
+        path = self._project(project)
+        if path is None or not path.is_dir():
+            return "No approved project is set up for that."
+        py = path / ".venv" / "bin" / "python"
+        r = self._run([str(py if py.exists() else "python3"), "-m", "pytest", "-q", "-x", "--no-header"],
+                      capture_output=True, text=True, timeout=300, cwd=str(path))
+        tail = [ln for ln in r.stdout.strip().splitlines() if ln.strip()][-1:] or ["no output"]
+        return ("All tests passed. " if r.returncode == 0 else "Some tests failed. ") + tail[0][:120]
+
+    def do_git_status(self, project: str = "") -> str:
+        path = self._project(project)
+        if path is None:
+            return "No approved project is set up for that."
+        out = self._run(["git", "-C", str(path), "status", "--short"], capture_output=True, text=True, timeout=15).stdout
+        n = len([ln for ln in out.splitlines() if ln.strip()])
+        return "There are no uncommitted changes." if n == 0 else f"{n} files have changed since the last commit."
+
+    def _spotlight(self, name: str) -> List[str]:
+        if not SAFE_NAME.match(name):
+            return []
+        hits: List[str] = []
+        for d in self.approved:
+            out = self._run(["mdfind", "-onlyin", str(d), "-name", name], capture_output=True, text=True, timeout=15).stdout
+            hits += [h for h in out.splitlines() if h and self._inside_approved(Path(h))]
+        return hits[:10]
+
+    def do_find_file(self, name: str) -> str:
+        hits = self._spotlight(name)
+        if not hits:
+            return f"I found no files matching {name}."
+        names = ", ".join(Path(h).name for h in hits[:3])
+        return f"I found {len(hits)}. The first are {names}."
+
+    def do_open_file(self, name: str) -> str:
+        hits = self._spotlight(name)
+        if not hits:
+            return f"I found no file called {name}."
+        self._ok("open", hits[0])
+        return f"Opening {Path(hits[0]).name}."
+
+    # -- media, windows, typing -----------------------------------------------
+    def _front_app(self) -> str:
+        return self._osa('tell application "System Events" to get name of first application process whose frontmost is true').stdout.strip()
+
+    def do_media(self, cmd: str) -> str:
+        for app in ("Spotify", "Music"):
+            if self._ok("pgrep", "-x", app).returncode == 0:
+                verb = {"play": "play", "pause": "pause", "next": "next track", "previous": "previous track"}[cmd]
+                self._osa(f'tell application "{app}" to {verb}')
+                return f"{cmd.capitalize()} on {app}."
+        return "No music app is running."
+
+    def do_window(self, cmd: str) -> str:
+        keys = {"minimize": 'keystroke "m" using command down', "fullscreen": 'keystroke "f" using {command down, control down}',
+                "next_tab": "key code 48 using control down", "previous_tab": "key code 48 using {control down, shift down}"}
+        self._osa(f'tell application "System Events" to {keys[cmd]}')
+        return "Done."
+
+    def do_type_text(self, text: str) -> str:
+        front = self._front_app()
+        if front.lower() in TERMINALS:
+            return f"I won't type into {front}; it could run commands."
+        if len(text) > 300 or not all(c.isprintable() for c in text):
+            return "That text is too long or has unusual characters."
+        esc = text.replace("\\", "\\\\").replace('"', '\\"')
+        self._osa(f'tell application "System Events" to keystroke "{esc}"')
+        return f"Typed into {front or 'the front app'}."
+
     def do_emergency_stop(self) -> str:
+        if self.agent is not None:
+            self.agent.cancel()
         if self.on_stop:
             self.on_stop()
         return ""
+
