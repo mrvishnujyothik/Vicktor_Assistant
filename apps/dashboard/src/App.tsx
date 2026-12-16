@@ -8,7 +8,7 @@ import { Approval } from "./components/Approval";
 import { Panels } from "./components/Panels";
 
 const LABEL: Record<AssistantState, string> = {
-  starting: "Starting…", standby: "Standby — say my name", listening: "Listening", thinking: "Thinking…", speaking: "Speaking", muted: "Microphone muted",
+  starting: "Starting…", standby: "Silent — say “Hello Vicktor” or “Hello Doom”", listening: "Listening", thinking: "Thinking…", speaking: "Speaking", muted: "Microphone muted",
 };
 
 export function App() {

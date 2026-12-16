@@ -5,7 +5,7 @@ from backend.voice.audio_manager import AudioManager
 from backend.voice.diagnostics import dbfs, make_tone, run_diagnostics
 
 CFG = {"preferred_devices": [], "follow_system_default": True, "input_device": None,
-       "output_device": None, "sample_rate": 16000, "channels_in": 1}
+       "output_device": None, "sample_rate": 16000, "channels_in": 1, "strict_activation": False}
 TR = lambda: {"EMEET OfficeCore M1A": "usb", "Mac mini Speakers": "builtin", "AirPods Pro": "bluetooth", "LG ULTRAFINE": "display"}
 
 

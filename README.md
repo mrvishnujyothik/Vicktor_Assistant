@@ -71,6 +71,14 @@ Devices: by default Vicktor follows whatever macOS has selected. Pin devices in
 `["AirPods", "EMEET"]`). `listen.py --input "AirPods Pro"` overrides for one run. The listener re-opens
 the mic automatically when you connect/disconnect a device or change the default input.
 
+## Strict activation (default)
+Silent from launch. Only **"Hello Vicktor"** or **"Hello Doom"** (also hi/hey/ok) wakes it: nothing else is answered, not
+even "Vicktor, ...". "Hello Doom, explain X" wakes Doom and answers X. Once called it keeps answering without the name
+until you say a bare **"stop"** (also "stop it", "be quiet", "shut up", "enough"): that cuts off speech, cancels the
+answer being prepared and any pending question, says nothing, and goes silent until the next "Hello ...". "Stop the
+music" is still a music command. Finished background tasks stay silent while it is standing by. Turn off with
+`strict_activation: false` in `config/voice_settings.yaml`. Typing in the dashboard counts as calling.
+
 ## Dashboard (the console)
 `scripts/assistant.py` starts a local dashboard and prints `Dashboard: http://127.0.0.1:8765/?token=...` (add `--open` to
 launch it). It shows the live voice orb and mic waveform, the conversation (what you said, what they answered, actions

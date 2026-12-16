@@ -10,6 +10,10 @@ from typing import Callable, Optional
 from backend.automation.intents import CONFIRM, NO, YES, parse as parse_action
 from .listener import Heard, Listener
 
+GREETING = re.compile(r"^\W*(hello|hallo|hi|hey|okay|ok)\b", re.I)
+# A bare "stop" (not "stop the music", which is a media command): silences everything until you call again.
+STRICT_STOP = re.compile(r"^(?:ok(?:ay)? |please |hey )*(stop|cancel|quiet|shut up|never ?mind|be quiet|enough|silence)"
+                         r"(?: (?:it|that|talking|now|please|everything|responding|listening|speaking))*$")
 STOP_WORDS = re.compile(r"^(stop|cancel|quiet|shut up|never ?mind|be quiet)\b")
 _NAME = r"(doom|doctor doom|dr doom|vicktor|victor|viktor|jarvis)"
 SWITCH = re.compile(r"^(?:please )?(?:(?:switch|change|go|hand me over|hand over) (?:over )?to|let me (?:talk|speak) (?:to|with)|"
@@ -47,7 +51,10 @@ class Assistant:
         self._inflight = False
         self._last_verified = -1e9
         self.filler_delay = float(am.config.get("filler_delay_s", 1.4))
-        self.active_until = (clock() + self.follow_window) if (self.continuous and am.config.get("start_active", True)) else 0.0
+        # Strict activation: silent until you say "Hello Vicktor" / "Hello Doom"; "stop" silences everything again.
+        self.strict = bool(am.config.get("strict_activation", True))
+        start_active = am.config.get("start_active", not self.strict)
+        self.active_until = (clock() + self.follow_window) if (self.continuous and start_active and not self.strict) else 0.0
         self._resume_at = 0.0
         self.persona_key = getattr(responder.persona, "key", None)
         self.listener = Listener(am, stt, vad, self.handle, match, muted=self._muted,
@@ -112,6 +119,8 @@ class Assistant:
 
     def ui_text(self, text: str) -> None:
         """A command typed in the UI: same path as speech, treated as coming from you."""
+        if self.active_until <= self.clock():
+            self.active_until = self.clock() + self.follow_window      # typing a command is a deliberate call
         m = self.match(text)
         h = self._synthetic(text)
         if m:
@@ -153,6 +162,7 @@ class Assistant:
 
     def cancel_response(self) -> None:
         self._gen += 1
+        self._inflight = False
         self.speaker.stop()
         cancel = getattr(self.responder, "cancel", None)
         if cancel:
@@ -171,22 +181,36 @@ class Assistant:
     def handle(self, h: Heard) -> None:
         now = self.clock()
         in_conversation = now < self.active_until
-        self._emit("heard", text=h.text, woke=h.woke, speaker=h.speaker, score=h.speaker_score, status=h.speaker_status,
-                   accepted=bool(h.woke or in_conversation), persona=h.persona)
-        if h.woke:
+        norm = re.sub(r"[^\w\s']", " ", (h.command if h.woke else h.text).lower()).strip()
+        norm = re.sub(r"\s+", " ", norm)
+        stop_now = bool(STRICT_STOP.match(norm))
+        activating = False
+        if in_conversation:
+            command = h.command if h.woke else h.text
+        elif self.strict:
+            if h.woke and GREETING.match(h.text):
+                activating, command = True, h.command           # "Hello Vicktor" / "Hello Doom, ..." calls him
+            else:
+                self.log(f"heard (ignored, standing by): {h.text!r}")
+                self._emit("heard", text=h.text, woke=h.woke, speaker=h.speaker, score=h.speaker_score,
+                           status=h.speaker_status, accepted=False, persona=h.persona)
+                return
+        elif h.woke:
             command = h.command
-        elif in_conversation:
-            command = h.text
         else:
             self.log(f"heard (ignored): {h.text!r}")
+            self._emit("heard", text=h.text, woke=h.woke, speaker=h.speaker, score=h.speaker_score,
+                       status=h.speaker_status, accepted=False, persona=h.persona)
             return
+        self._emit("heard", text=h.text, woke=h.woke, speaker=h.speaker, score=h.speaker_score, status=h.speaker_status,
+                   accepted=True, persona=h.persona)
         if self.gated and h.speaker is None and h.speaker_status == "uncertain" and now - self._last_verified < 20:
             h.speaker = self.am.config.get("speaker_profile", "owner")   # mid-conversation, borderline score: still you
         if h.speaker:
             self._last_verified = now
         if self.gated and h.speaker is None:
             # Unknown / uncertain voice: ignore, except the harmless 'stop' (also for clips too short to verify).
-            if not (STOP_WORDS.match(command.strip().lower()) and h.speaker_status in ("too_short", "uncertain")):
+            if not (stop_now and h.speaker_status in ("too_short", "uncertain")):
                 self.log(f"voice not recognised ({h.speaker_status}, score {h.speaker_score}); ignoring: {h.text!r}")
                 self._emit("note", text=f"Ignored an unrecognised voice (score {h.speaker_score})", level="warn")
                 if self.audit:
@@ -221,6 +245,17 @@ class Assistant:
                     self.audit.write("cancelled", kind=act.kind, speaker=h.speaker)
                 return
         self.pending = None
+        if stop_now:                                            # "stop": cut off everything, say nothing, wait to be called
+            self.go_silent()
+            if self.audit:
+                self.audit.write("stop", speaker=h.speaker)
+            return
+        if activating:                                           # woken by "Hello Vicktor/Doom"
+            self.active_until = self.clock() + self.follow_window
+            self._state("listening")
+            if not command.strip():
+                self._speak(self.responder.phrase("ready", "Ready."))
+                return
         if QUIET_WORDS.search(command.lower()):                 # silent standby until you say a wake name
             self.speaker.stop()
             self.active_until = 0.0
@@ -228,13 +263,6 @@ class Assistant:
             self.log("(standing by silently until called)")
             if self.audit:
                 self.audit.write("quiet", speaker=h.speaker)
-            return
-        if STOP_WORDS.match(command.strip().lower()):
-            self.speaker.stop()
-            was_active = self.active_until > now
-            self.active_until = 0.0
-            if was_active:
-                self._speak(self.responder.phrase("sleep", "Standing by."))
             return
         if SLEEP_WORDS.search(command.lower()):
             self.active_until = 0.0
@@ -327,6 +355,8 @@ class Assistant:
                     try:
                         item = q.get(timeout=self.filler_delay if first else 30)
                     except queue.Empty:
+                        if self._gen != gen:                         # stopped / superseded while waiting: say nothing
+                            return
                         if first:                                   # thinking: say something short, keep waiting
                             first = False
                             yield self.responder.phrase("wait", "One moment.")
@@ -373,12 +403,21 @@ class Assistant:
         self._emit("task", value={"status": "done", "text": text})
         if self.audit:
             self.audit.write("agent_done", summary=text)
-        self._speak(f"{self.responder.phrase('ack', 'Done.')} {text}")
+        if self.active_until > self.clock():                      # never break the silence after 'stop'
+            self._speak(f"{self.responder.phrase('ack', 'Done.')} {text}")
+
+    def go_silent(self) -> None:
+        """Strictly stop: no more speech, no pending answer, no held fragment; wake only on 'Hello Vicktor/Doom'."""
+        self._cancel_held()
+        self.cancel_response()
+        self.pending = None
+        self._emit("pending", value=None)
+        self.active_until = 0.0
+        self._state("standby")
+        self.log("(stopped: silent until you say 'Hello Vicktor' or 'Hello Doom')")
 
     def emergency_stop(self) -> None:
-        self.speaker.stop()
-        self.pending = None
-        self.active_until = 0.0
+        self.go_silent()
 
     def _speak(self, text: str) -> None:
         self.speaker.say(text, block=False)

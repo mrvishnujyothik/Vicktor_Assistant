@@ -77,8 +77,12 @@ def main():
         print(f"Dashboard: {url}")
         if a.open:
             webbrowser.open(url)
-    asst.speaker.say(resp.phrase("ready", "Vicktor is ready."))
-    print("Ready. 'Vicktor, ...' = Jarvis-style voice | 'Doom, ...' = enhanced assistant, Doom voice")
+    if not asst.strict:
+        asst.speaker.say(resp.phrase("ready", "Vicktor is ready."))
+    if asst.strict:
+        print("Standing by SILENTLY. Say 'Hello Vicktor' or 'Hello Doom' to call me; say 'stop' to silence me again.")
+    else:
+        print("Ready. 'Vicktor, ...' = Jarvis-style voice | 'Doom, ...' = enhanced assistant, Doom voice")
     try:
         asst.run()
     except KeyboardInterrupt:

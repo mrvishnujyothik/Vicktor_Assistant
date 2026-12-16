@@ -26,7 +26,7 @@ export function Conversation({ entries }: { entries: Entry[] }) {
     >
       {entries.length === 0 && (
         <div className="empty">
-          <p>Say <b>“Vicktor, …”</b> or <b>“Doom, …”</b></p>
+          <p>Say <b>“Hello Vicktor”</b> or <b>“Hello Doom”</b> to wake me, <b>“stop”</b> to silence me.</p>
           <p className="muted">Or type a command below. Everything you say and everything they answer shows up here.</p>
         </div>
       )}

@@ -213,7 +213,7 @@ def test_continuous_mode_keeps_answering_until_stop(tmp_path):
         a.handle(H("what time is it", None, "unknown") if False else H("what time is it"))
     assert len(spk.said) == 5
     a.handle(H("stop"))
-    assert a.active_until == 0.0 and "Very good" in spk.said[-1]  # confirms it is standing by
+    assert a.active_until == 0.0 and len(spk.said) == 5           # "stop" is silent: it just stops
     n = len(spk.said); t[0] += 1
     a.handle(H("what time is it"))
     assert len(spk.said) == n                                     # silent until woken again
