@@ -14,10 +14,10 @@ import numpy as np
 from .audio_manager import AudioManager
 
 
-def _default_synth(text, voice, rate, sr, effect=None, pitch=1.0):
-    if effect or pitch != 1.0:
+def _default_synth(text, voice, rate, sr, effect=None, pitch=1.0, pbas=None):
+    if effect or pitch != 1.0 or pbas is not None:
         from .voice_effects import synth_with_effect
-        return synth_with_effect(text, voice, rate, sr, effect, pitch)
+        return synth_with_effect(text, voice, rate, sr, effect, pitch, pbas)
     return synth(text, voice, rate, sr)
 
 _SENT = re.compile(r"(?<=[.!?])\s+")
@@ -46,7 +46,7 @@ def synth(text: str, voice: Optional[str] = None, rate: int = 185, sr: int = 220
 class Speaker:
     """Speaks sentence by sentence (first audio starts after one short sentence is rendered)."""
 
-    def __init__(self, am: AudioManager, synth_fn=_default_synth, sr: int = 22050):
+    def __init__(self, am: AudioManager, synth_fn=_default_synth, sr: int = 44100):
         self.am, self.synth, self.sr = am, synth_fn, sr
         self._stop = threading.Event()
         self._speaking = threading.Event()
@@ -66,7 +66,11 @@ class Speaker:
         c, p = self.am.config, self.persona
         effect = p.effect if p else c.get("tts_effect")
         pitch = p.pitch if p else float(c.get("tts_pitch", 1.0))
-        return {"effect": effect, "pitch": pitch} if (effect or pitch != 1.0) else {}
+        pbas = p.pbas if p else None
+        out = {"effect": effect, "pitch": pitch}
+        if pbas is not None:
+            out["pbas"] = pbas
+        return out if (effect or pitch != 1.0 or pbas is not None) else {}
 
     @property
     def is_speaking(self) -> bool:

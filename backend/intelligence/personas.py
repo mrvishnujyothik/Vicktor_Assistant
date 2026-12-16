@@ -24,11 +24,12 @@ class Persona:
     system: str
     model: Optional[str] = None        # None = the configured default model
     max_tokens: int = 300
+    pbas: Optional[int] = None         # synthesizer base pitch (clean deepening, no resampling)
     phrases: Dict[str, str] = field(default_factory=dict)
 
 
 VICKTOR = Persona(
-    key="vicktor", label="Vicktor", voice="Daniel", rate=172, pitch=0.97, effect="jarvis",
+    key="vicktor", label="Vicktor", voice="Daniel", rate=170, pitch=1.0, effect="jarvis",
     system=(BASE_SYSTEM + " Speak like a refined, unflappable British AI butler: polite, precise, quietly "
             "witty, never flustered. Offer the next useful step when it is obvious."),
     phrases={
@@ -45,7 +46,7 @@ VICKTOR = Persona(
     })
 
 DOOM = Persona(
-    key="doom", label="Doom", voice="Daniel", rate=160, pitch=0.80, effect="doom",
+    key="doom", label="Doom", voice="Daniel", rate=158, pitch=1.0, effect="doom", pbas=40,
     model="claude-opus-5-5", max_tokens=700,
     system=("You are Doom, the enhanced mode of the user's voice assistant Vicktor. Replies are spoken aloud: "
             "plain sentences only, no markdown or lists. Be thorough and analytical: reason carefully, give "

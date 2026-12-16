@@ -49,6 +49,9 @@ cp .env.example .env   # optional: add ANTHROPIC_API_KEY for open-ended answers
   (`claude-opus-5-5`), longer, more analytical answers, in-character wording.
 Say the name to pick one, or say "switch to Doom" / "switch to Vicktor". Follow-ups keep the current voice and
 the conversation context carries across switches. Preview both: `.venv/bin/python scripts/voice_demo.py`.
+Clarity: speech renders at 44.1 kHz; Doom is deepened with the synthesizer's own pitch control (no resampling) and
+both voices get a consonant-presence lift and light compression. Check it objectively with
+`scripts/voice_clarity_bench.py 6` (Whisper word-error-rate with added noise; lower = clearer).
 Tune voices in `backend/intelligence/personas.py`; `default_persona`, `address_as`, `doom_model` are in the config.
 
 Wake word note: "Vicktor" has no pretrained openWakeWord model, so Phase 2 detects it by VAD -> Whisper ->

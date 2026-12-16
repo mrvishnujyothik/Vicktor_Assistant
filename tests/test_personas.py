@@ -124,3 +124,22 @@ def test_real_voices_are_distinct_and_doom_is_deeper():
     print("F0 vicktor %.0f Hz  doom %.0f Hz" % (f0(out["vicktor"], sr), f0(out["doom"], sr)))
     assert f0(out["doom"], sr) < 0.9 * f0(out["vicktor"], sr)
     assert not np.allclose(out["vicktor"][:sr], out["doom"][:sr])
+
+
+def test_clarity_dsp_building_blocks():
+    from backend.voice.voice_effects import compress, doom, jarvis, lowpass, presence
+    sr = 44100
+    t = np.arange(sr) / sr
+    hi = np.sin(2 * np.pi * 3000 * t).astype(np.float32) * 0.2
+    lo = np.sin(2 * np.pi * 200 * t).astype(np.float32) * 0.2
+    rms = lambda a: float(np.sqrt(np.mean(a ** 2)))
+    assert rms(lowpass(hi, sr, 500)) < 0.05 * rms(hi) and rms(lowpass(lo, sr, 500)) > 0.9 * rms(lo)
+    assert rms(presence(hi, sr)) > 1.3 * rms(hi)            # consonant band is lifted
+    assert abs(rms(presence(lo, sr)) - rms(lo)) < 0.05 * rms(lo)   # low band untouched
+    loud, quiet = np.full(2000, 0.8, np.float32), np.full(2000, 0.1, np.float32)
+    c = compress(np.concatenate([loud, quiet]), sr)
+    assert (np.abs(c[:2000]).max() / np.abs(c[2000:]).max()) < 0.8 / 0.1   # range squeezed
+    for fx in (doom, jarvis):
+        y = fx(lo + hi, sr)
+        assert np.abs(y).max() <= 0.91 and np.isfinite(y).all()
+        assert len(y) < len(lo) * 1.35                       # no stretching / long smearing reverb tail
