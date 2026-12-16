@@ -11,6 +11,8 @@ from typing import Callable, Dict, List, Optional
 from .personas import BASE_SYSTEM, PERSONAS, Persona
 
 SYSTEM = BASE_SYSTEM
+from .chunker import take  # noqa: E402
+
 _SENT_END = re.compile(r"[.!?]+[\"')\]]*\s+")   # sentence boundary followed by whitespace
 
 
@@ -27,18 +29,19 @@ def load_env(path: Optional[Path] = None) -> None:
 class Responder:
     def __init__(self, model: str = "claude-haiku-5-5", client=None, now: Callable = dt.datetime.now,
                  persona: Optional[str] = None, persona_models: Optional[Dict[str, str]] = None,
-                 address_as: Optional[str] = None, brain: str = "auto"):
+                 address_as: Optional[str] = None, brain: str = "auto", persistent: bool = False):
         self.model, self.now = model, now
         self.persona_models = persona_models or {}
         self.address_as = address_as
         self.persona: Optional[Persona] = PERSONAS.get(persona or "")
         self.history: List[dict] = []  # shared across personas so follow-ups survive a switch
         self.history_limit = 40        # messages (~20 turns) of memory for long conversations
+        self._seq = 0                  # every history message gets a number, so a warm Claude process knows what it has seen
         self.client = client
         self.brain_name = "injected" if client is not None else "none"
         if self.client is None and brain in ("auto", "cli") and shutil.which("claude"):
             from .claude_cli import ClaudeCodeClient      # uses your Claude subscription, no API credits
-            self.client, self.brain_name = ClaudeCodeClient(), "Claude subscription (Claude Code CLI)"
+            self.client, self.brain_name = ClaudeCodeClient(persistent=persistent), "Claude subscription (Claude Code CLI)"
         if self.client is None and brain in ("auto", "api") and os.environ.get("ANTHROPIC_API_KEY"):
             import anthropic
             self.client, self.brain_name = anthropic.Anthropic(), "Anthropic API"
@@ -80,8 +83,7 @@ class Responder:
         if ans is None:
             ans = self._claude(text) if self.client else self.phrase(
                 "nokey", "I heard you, but I can only answer basic questions until a Claude API key is set up.")
-        self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": ans}]
-        self.history = self.history[-self.history_limit:]
+        self._remember(text, ans)
         return ans
 
     def reply_stream(self, text: str):
@@ -94,27 +96,24 @@ class Responder:
             self._remember(text, full)
             yield full
             return
-        p = self.persona
-        model = (self.persona_models.get(p.key) if p else None) or (p.model if p and p.model else self.model)
-        system = p.system if p else SYSTEM
-        if self.address_as:
-            system += f" Address the user as '{self.address_as}'."
-        msgs = self.history + [{"role": "user", "content": text}]
+        model, system = self._spec(self.persona)
+        msgs = self.history + [{"role": "user", "content": text, "n": self._seq}]
         stream = getattr(self.client, "stream", None)
         if stream is None:                                  # SDK-style client without streaming support
             full = self._claude(text)
             self._remember(text, full)
             yield full
             return
-        buf, full = "", ""
+        buf, full, first = "", "", True
         try:
             for delta in stream(model=model, system=system, messages=msgs):
                 buf += delta
                 while True:
-                    m = _SENT_END.search(buf)
-                    if not m or (len(buf[:m.end()]) < 25 and not buf[:m.end()].rstrip().endswith(("?", "!"))):
+                    got = take(buf, first)
+                    if got is None:
                         break
-                    sent, buf = buf[:m.end()].strip(), buf[m.end():]
+                    sent, buf = got
+                    first = False
                     full += sent + " "
                     yield sent
             if buf.strip():
@@ -129,8 +128,24 @@ class Responder:
             yield err
         self._remember(text, full.strip())
 
+    def _spec(self, p):
+        """(model, system prompt) for a persona: also what a warm Claude process is keyed on."""
+        model = (self.persona_models.get(p.key) if p else None) or (p.model if p and p.model else self.model)
+        system = p.system if p else SYSTEM
+        if self.address_as:
+            system += f" Address the user as '{self.address_as}'."
+        return model, system
+
+    def warm(self) -> None:
+        """Pre-start a Claude process per voice (no-op unless the client keeps persistent sessions)."""
+        w = getattr(self.client, "warm", None)
+        if w:
+            w([self._spec(p) for p in PERSONAS.values()])
+
     def _remember(self, user: str, answer: str) -> None:
-        self.history += [{"role": "user", "content": user}, {"role": "assistant", "content": answer}]
+        n = self._seq
+        self._seq += 2
+        self.history += [{"role": "user", "content": user, "n": n}, {"role": "assistant", "content": answer, "n": n + 1}]
         self.history = self.history[-self.history_limit:]
 
     def cancel(self) -> None:

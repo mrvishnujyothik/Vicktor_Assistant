@@ -163,7 +163,7 @@ def test_pause_mid_thought_is_merged_into_one_question():
     settle(a, spk)
     assert len(a.responder.history) == 2
     assert "plan and how I should order the topics this month." in a.responder.history[0]["content"]
-    assert len(spk.said) == 1                                                          # answered once, not twice
+    assert " ".join(t for _, t in spk.said) == "Here is the answer. And a second point."   # answered once, not twice
 
 
 def test_complete_sentences_are_answered_immediately_without_waiting():
@@ -214,10 +214,13 @@ def test_borderline_voice_mid_conversation_is_accepted_but_not_cold():
     a.handle(H("Vicktor what time is it?"))                                 # verified -> remembers you
     n = len(spk.said)
     a.handle(H("and the date?", None, "uncertain"))
-    assert len(spk.said) == n + 1                                           # borderline score ok right after you spoke
+    settle(a, spk)
+    m = len(spk.said)
+    assert m > n                                                            # borderline score ok right after you spoke
     a._last_verified = -1e9
     a.handle(H("and the date?", None, "uncertain"))
-    assert len(spk.said) == n + 1                                           # but not when nothing verified you recently
+    settle(a, spk)
+    assert len(spk.said) == m                                               # but not when nothing verified you recently
 
 
 def test_normalize_peak_lifts_quiet_speech_but_not_silence():

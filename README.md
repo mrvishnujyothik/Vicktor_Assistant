@@ -71,6 +71,13 @@ Devices: by default Vicktor follows whatever macOS has selected. Pin devices in
 `["AirPods", "EMEET"]`). `listen.py --input "AirPods Pro"` overrides for one run. The listener re-opens
 the mic automatically when you connect/disconnect a device or change the default input.
 
+## Response speed
+`scripts/convo_bench.py` replays a scripted 12-turn conversation (both voices, a switch, a long run-on question) through
+the real pipeline and prints where the time goes per turn. Measured on this Mac: from the end of your speech to the first
+word, median 2.6 s -> 1.7 s (worst 5.2 s -> 2.7 s); local commands (time, switching voices) ~0.5 s. What changed:
+a warm Claude process per voice (`claude_persistent`), replies that open with a short sentence which is spoken at once, and
+the first spoken piece cut at a clause instead of waiting for a full stop. `--oneshot` shows the old behaviour.
+
 ## Strict activation (default)
 Silent from launch. Only **"Hello Vicktor"** or **"Hello Doom"** (also hi/hey/ok) wakes it: nothing else is answered, not
 even "Vicktor, ...". "Hello Doom, explain X" wakes Doom and answers X. Once called it keeps answering without the name

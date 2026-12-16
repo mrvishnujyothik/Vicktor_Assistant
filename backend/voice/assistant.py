@@ -257,6 +257,7 @@ class Assistant:
                 self.audit.write("stop", speaker=h.speaker)
             return
         if activating:                                           # woken by "Hello Vicktor/Doom"
+            threading.Thread(target=getattr(self.responder, "warm", lambda: None), daemon=True).start()   # have Claude ready
             self.active_until = self.clock() + self.follow_window
             self._state("listening")
             if not command.strip():

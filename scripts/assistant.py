@@ -45,7 +45,9 @@ def main():
     start = am.config.get("default_persona", "vicktor")
     resp = Responder(am.config.get("claude_model", "claude-haiku-5-5"), persona=start,
                      persona_models={"doom": am.config["doom_model"]} if am.config.get("doom_model") else None,
-                     address_as=am.config.get("address_as"), brain=am.config.get("brain", "auto"))
+                     address_as=am.config.get("address_as"), brain=am.config.get("brain", "auto"),
+                     persistent=bool(am.config.get("claude_persistent", True)))
+    resp.warm()                            # start a warm Claude process per voice while the models load
     print(f"Mic: {am.input_device().name} | Speaker: {am.output_device().name} | "
           f"Brain: {resp.brain_name if resp.uses_claude else 'local rules only (log in to Claude Code or set ANTHROPIC_API_KEY)'}")
     root = Path(__file__).resolve().parents[1]
