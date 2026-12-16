@@ -33,6 +33,17 @@ export type Entry =
   | { id: number; kind: "action"; text: string; ts: number; label: string }
   | { id: number; kind: "note"; text: string; ts: number; warn: boolean };
 
+export interface ModeInfo { key: string; label: string }
+export interface MoodInfo { label: string; confidence: number; stated: boolean }
+export interface StageStats { n: number; p50: number; p95: number; p99: number; last: number }
+export interface Metrics {
+  stages: Record<string, StageStats>;
+  target_first_audio: number;
+  within_target: number | null;
+  errors: { t: string; what: string }[];
+  recoveries: { t: string; what: string }[];
+}
+
 export interface ServerInfo {
   version: string;
   started: number;
@@ -52,5 +63,10 @@ export interface ViewState {
   pending: Pending | null;
   task: TaskInfo | null;
   system: SystemStats | null;
+  mode: ModeInfo;
+  mood: MoodInfo;
+  metrics: Metrics | null;
+  brainOk: boolean;
+  memoryCount: number;
   entries: Entry[];
 }

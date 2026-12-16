@@ -21,6 +21,11 @@ const INITIAL: ViewState = {
   pending: null,
   task: null,
   system: null,
+  mode: { key: "normal", label: "Normal" },
+  mood: { label: "unclear", confidence: 0, stated: false },
+  metrics: null,
+  brainOk: true,
+  memoryCount: 0,
   entries: [],
 };
 
@@ -106,6 +111,8 @@ export function useAssistant(): { view: ViewState; meter: React.MutableRefObject
                 ...v, connected: true, state: s.state ?? v.state, persona: s.persona ?? v.persona, muted: !!s.muted,
                 devices: s.devices ?? {}, gate: s.gate ?? {}, task: s.task ?? null,
                 pending: s.pending ? { ...s.pending, at: Date.now() } : null, entries: toEntries(ev.history ?? []),
+                mode: s.mode ?? v.mode, mood: s.mood ?? v.mood, metrics: s.metrics ?? null, brainOk: s.brain ? !!s.brain.ok : true,
+                memoryCount: s.memory?.count ?? 0,
               };
             }
             case "state": return { ...v, state: ev.value };
@@ -115,6 +122,11 @@ export function useAssistant(): { view: ViewState; meter: React.MutableRefObject
             case "gate": return { ...v, gate: ev.value ?? {} };
             case "pending": return { ...v, pending: ev.value ? { ...ev.value, at: Date.now() } : null };
             case "task": return { ...v, task: ev.value ?? null };
+            case "mode": return { ...v, mode: ev.value };
+            case "mood": return { ...v, mood: ev.value };
+            case "metrics": return { ...v, metrics: ev.value };
+            case "brain": return { ...v, brainOk: !!ev.value?.ok };
+            case "memory": return { ...v, memoryCount: ev.value?.count ?? 0 };
             case "system": return { ...v, system: { cpu: ev.cpu, mem: ev.mem } };
             default: return { ...v, entries: apply([...v.entries], ev) };
           }

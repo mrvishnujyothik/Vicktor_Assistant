@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import time
 import os
 import re
 import shutil
@@ -44,6 +45,8 @@ class Responder:
         self.persona: Optional[Persona] = PERSONAS.get(persona or "")
         self.history: List[dict] = []  # shared across personas so follow-ups survive a switch
         self.history_limit = 40        # messages (~20 turns) of memory for long conversations
+        self.context_fn: Optional[Callable[[str], str]] = None   # per-turn prefix: shared memory, mood hint, voice mode
+        self.on_brain: Optional[Callable[[bool, str], None]] = None  # (ok, detail): Claude reachable / not
         self.unsure_next = False       # set by the assistant when the recogniser doubted the next message
         self._seq = 0                  # every history message gets a number, so a warm Claude process knows what it has seen
         self.client = client
@@ -107,7 +110,13 @@ class Responder:
             return
         model, system = self._spec(self.persona)
         unsure, self.unsure_next = self.unsure_next, False
-        msgs = self.history + [{"role": "user", "content": (UNSURE_TAG + text) if unsure else text, "n": self._seq}]
+        ctx = ""
+        if self.context_fn is not None:
+            try:
+                ctx = self.context_fn(text) or ""
+            except Exception:
+                ctx = ""
+        msgs = self.history + [{"role": "user", "content": ctx + ((UNSURE_TAG + text) if unsure else text), "n": self._seq}]
         stream = getattr(self.client, "stream", None)
         if stream is None:                                  # SDK-style client without streaming support
             full = self._claude(text)
@@ -115,27 +124,38 @@ class Responder:
             yield full
             return
         buf, full, first = "", "", True
-        try:
-            for delta in stream(model=model, system=system, messages=msgs):
-                buf += delta
-                while True:
-                    got = take(buf, first)
-                    if got is None:
-                        break
-                    sent, buf = got
-                    first = False
-                    full += sent + " "
-                    yield sent
-            if buf.strip():
-                full += buf.strip()
-                yield buf.strip()
-        except GeneratorExit:                               # user interrupted: keep what was said
-            self._remember(text, full.strip() or "(interrupted)")
-            raise
-        except Exception as e:
-            err = f"I couldn't reach Claude. {type(e).__name__}."
-            full += err
-            yield err
+        for attempt in (1, 2):                              # one safe retry, only if nothing has been spoken yet
+            try:
+                for delta in stream(model=model, system=system, messages=msgs):
+                    buf += delta
+                    while True:
+                        got = take(buf, first)
+                        if got is None:
+                            break
+                        sent, buf = got
+                        first = False
+                        full += sent + " "
+                        yield sent
+                if buf.strip():
+                    full += buf.strip()
+                    yield buf.strip()
+                if self.on_brain:
+                    self.on_brain(True, "")
+                break
+            except GeneratorExit:                           # user interrupted: keep what was said
+                self._remember(text, full.strip() or "(interrupted)")
+                raise
+            except Exception as e:
+                if attempt == 1 and not full and not buf:
+                    time.sleep(0.4)
+                    continue
+                if self.on_brain:
+                    self.on_brain(False, type(e).__name__)
+                err = ("I can't reach Claude right now, so I can't answer that properly. Your conversation is kept, "
+                       "and I'll try again when you ask.")
+                full += err
+                yield err
+                break
         self._remember(text, full.strip())
 
     def _spec(self, p):

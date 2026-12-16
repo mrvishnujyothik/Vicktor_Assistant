@@ -107,6 +107,8 @@ class Speaker:
         self._thread: Optional[threading.Thread] = None
         self.persona = None  # a Persona overrides the voice settings in the config
         self.on_speaking = None  # optional callback(bool): audio started / finished (drives the UI)
+        self.lang_voice = None   # (voice, rate) overrides the persona voice, e.g. the macOS Kannada voice
+        self.rate_scale = 1.0    # voice-mode / 'speak slowly' multiplier on the speaking rate
 
     def set_persona(self, persona) -> None:
         self.persona = persona
@@ -115,8 +117,10 @@ class Speaker:
         """-> (voice, rate, pbas, pitch) for the active persona: accent option + your saved tuning."""
         from .voice_tuning import load_tuning
         c, p = self.am.config, self.persona
+        if self.lang_voice:
+            return self.lang_voice[0], int(self.lang_voice[1] * self.rate_scale), None, 1.0
         if p is None:
-            return c.get("tts_voice"), int(c.get("tts_rate_wpm", 185)), None, 1.0
+            return c.get("tts_voice"), int(int(c.get("tts_rate_wpm", 185)) * self.rate_scale), None, 1.0
         t = load_tuning(p.key)
         voice, rate, pbas, pitch = p.voice, p.rate, p.pbas, p.pitch
         if voice and voice.startswith("piper:") and not piper_available(voice[6:]):
@@ -134,7 +138,7 @@ class Speaker:
                 if name in have:
                     voice, pbas, pitch = name, pb, pt
                     break
-        rate = int(t.get("rate", rate))
+        rate = int(int(t.get("rate", rate)) * self.rate_scale)
         pitch = max(0.7, min(1.2, pitch * float(t.get("pitch_mult", 1.0))))
         return voice, rate, pbas, pitch
 
@@ -144,6 +148,8 @@ class Speaker:
 
     def _fx(self) -> dict:
         c, p = self.am.config, self.persona
+        if self.lang_voice:
+            return {}
         if p is None:
             effect, pitch, pbas = c.get("tts_effect"), float(c.get("tts_pitch", 1.0)), None
         else:

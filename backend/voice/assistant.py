@@ -10,11 +10,15 @@ import time
 from typing import Callable
 
 from backend.automation.intents import CONFIRM, NO, YES, parse as parse_action
+from backend.memory.store import redact
+from backend.intelligence.modes import MODES, Style, mode_prompt, parse_mode, parse_style, speech_rate
+from backend.intelligence.mood import Mood, estimate
 from .listener import Heard, Listener
 from .noise_filter import RepeatGate, internally_repeated, is_hallucination
 
 GREETING = re.compile(r"^\W*(hello|hallo|hi|hey|okay|ok)\b", re.I)
 # A bare "stop" (not "stop the music", which is a media command): silences everything until you call again.
+READ_ONLY = {"emergency_stop", "status", "lessons", "recall", "git_status", "find_file", "feedback"}
 STRICT_STOP = re.compile(r"^(?:ok(?:ay)? |please |hey )*(stop|cancel|quiet|shut up|never ?mind|be quiet|enough|silence)"
                          r"(?: (?:it|that|talking|now|please|everything|responding|listening|speaking))*$")
 STOP_WORDS = re.compile(r"^(stop|cancel|quiet|shut up|never ?mind|be quiet)\b")
@@ -32,7 +36,7 @@ SLEEP_WORDS = re.compile(r"\b(that'?s all|goodbye|good bye|go to sleep)\b")
 class Assistant:
     def __init__(self, am, stt, vad, speaker, responder, match: Callable,
                  clock: Callable[[], float] = time.monotonic, log: Callable = print,
-                 verifier=None, automation=None, audit=None, bus=None):
+                 verifier=None, automation=None, audit=None, bus=None, memory=None, metrics=None):
         self.am, self.speaker, self.responder, self.match = am, speaker, responder, match
         self.clock, self.log = clock, log
         # Continuous mode: once woken, keep answering until you say "stop" (or sit idle for a long while).
@@ -80,6 +84,15 @@ class Assistant:
             speaker.on_speaking = self._speaking_changed
         self.automation, self.audit, self.bus = automation, audit, bus
         self.mic_muted = False
+        self.memory, self.metrics = memory, metrics
+        self.mode, self.style, self.mood = MODES["normal"], Style(), Mood()
+        self._base = {"rms": 0.06, "wps": 2.6, "pitch_cv": 0.18}      # your own usual loudness / pace / pitch movement (learned)
+        self._t_req = None
+        if hasattr(responder, "context_fn"):
+            responder.context_fn = self._context
+        if hasattr(responder, "on_brain"):
+            responder.on_brain = self._brain_status
+        self._brain_ok = True
         self.pending = None            # (Action, expires_at) awaiting a spoken yes/no
         self._last_denied = -1e9
         if automation is not None and getattr(automation, "on_stop", None) is None:
@@ -93,7 +106,7 @@ class Assistant:
             self.bus.emit(type, **data)
 
     def _heard(self, h: Heard, accepted: bool, reason: str = "") -> None:
-        self._emit("heard", text=h.text, woke=h.woke, speaker=h.speaker, score=h.speaker_score, status=h.speaker_status,
+        self._emit("heard", text=redact(h.text), woke=h.woke, speaker=h.speaker, score=h.speaker_score, status=h.speaker_status,
                    accepted=accepted, reason=reason, typed=h.typed, persona=h.persona)
 
     def _state(self, value: str) -> None:
@@ -105,6 +118,11 @@ class Assistant:
 
     def _speaking_changed(self, speaking: bool) -> None:
         if speaking:
+            if self._t_req is not None and self.metrics is not None:
+                t0, lat = self._t_req
+                self.metrics.record("first_audio", lat + (self.clock() - t0))      # end of your speech -> first audible sound
+                self._emit("metrics", value=self.metrics.summary())
+            self._t_req = None
             self._state("speaking")
         else:
             self._state("thinking" if self._inflight else ("listening" if self.active_until > self.clock() else "standby"))
@@ -235,13 +253,13 @@ class Assistant:
             if h.woke and (GREETING.match(h.text) or owner_like):
                 activating, command = True, h.command           # "Hello Vicktor", or simply his name in your voice, calls him
             else:
-                self.log(f"heard (ignored, standing by): {h.text!r}")
+                self.log(f"heard (ignored, standing by): {redact(h.text)!r}")
                 self._heard(h, False, "standby")
                 return
         elif h.woke:
             command = h.command
         else:
-            self.log(f"heard (ignored): {h.text!r}")
+            self.log(f"heard (ignored): {redact(h.text)!r}")
             self._heard(h, False, "standby")
             return
         if self.gated and h.speaker is None and (in_conversation or activating) and owner_like:
@@ -253,10 +271,10 @@ class Assistant:
         if self.gated and h.speaker is None:
             # Unknown / uncertain voice: ignore, except the harmless 'stop' (also for clips too short to verify).
             if not (stop_now and h.speaker_status in ("too_short", "uncertain")):
-                self.log(f"voice not recognised ({h.speaker_status}, score {h.speaker_score}); ignoring: {h.text!r}")
+                self.log(f"voice not recognised ({h.speaker_status}, score {h.speaker_score}); ignoring: {redact(h.text)!r}")
                 self._heard(h, False, {"too_short": "short", "uncertain": "unclear"}.get(h.speaker_status, "voice"))
                 if self.audit:
-                    self.audit.write("denied", status=h.speaker_status, score=h.speaker_score, heard=h.text)
+                    self.audit.write("denied", status=h.speaker_status, score=h.speaker_score, heard=redact(h.text))
                 if h.woke and h.speaker_status == "unknown" and not self.strict and now - self._last_denied > 30:
                     self._last_denied = now
                     self._speak(self.responder.phrase("denied", "I don't recognise that voice."))
@@ -278,7 +296,12 @@ class Assistant:
                 self._speak(self.responder.phrase("ready", "Ready."))
                 return
             command = rest                                    # "switch to Doom and explain X" -> Doom answers X
-        self.log(f"you ({h.speaker or 'unverified'}): {command or '(wake word only)'}")
+        self._t_req = (self.clock(), 0.0 if h.typed else float(h.latency_after_speech)) if command.strip() else None
+        if self.metrics is not None and not h.typed:
+            self.metrics.record("stt", float(h.stt_seconds))
+        if command.strip():
+            self._update_mood(command, h)
+        self.log(f"you ({h.speaker or 'unverified'}): {redact(command) or '(wake word only)'}")
         if self.pending and now < self.pending[1]:
             act, _ = self.pending
             self.pending = None
@@ -316,10 +339,17 @@ class Assistant:
             self.active_until = 0.0
             self._speak(self.responder.phrase("sleep", "Okay. Say Vicktor when you need me."))
             return
+        if self._voice_commands(command):
+            self._cancel_held()
+            return
+        if self.mode.listen_only:                               # Listening mode: transcribe only, never answer or act
+            self.log(f"(listening mode) {command}")
+            self.active_until = self.clock() + self.follow_window
+            return
         act = parse_action((self._held + " " + command).strip() if (self._held and not h.woke) else command) if self.automation else None
         if act is not None:
             self._cancel_held()
-            if act.risk == CONFIRM:
+            if act.risk == CONFIRM or (self.mode.confirm_actions and act.kind not in READ_ONLY):
                 self.pending = (act, now + 15)
                 self._emit("pending", value={"kind": act.kind, "describe": act.describe, "expires": 15})
                 threading.Timer(15.5, lambda a=act: self._expire_pending(a)).start()
@@ -332,6 +362,88 @@ class Assistant:
             return
         self._respond_or_hold(command, h)
         self.active_until = self.clock() + self.follow_window
+
+    # -- voice modes, speaking style, mood hint, shared-memory context --------------------------------------
+    def set_mode(self, key: str) -> None:
+        self.mode = MODES[key]
+        self._apply_mode()
+        self._emit("mode", value={"key": key, "label": self.mode.label})
+        if self.audit:
+            self.audit.write("mode", mode=key)
+
+    def _apply_mode(self) -> None:
+        if hasattr(self.speaker, "rate_scale"):
+            self.speaker.rate_scale = speech_rate(1.0, self.mode, self.style)
+        kn = self.mode.language == "kn"
+        stt = getattr(self.listener, "stt", None)
+        if hasattr(stt, "set_multilingual"):
+            # default: the fast English model writes Kannada phonetically in English letters and Claude reads that.
+            # opt in to a multilingual Whisper (slower, needs a download) with kannada_multilingual_stt: true
+            stt.set_multilingual(kn and bool(self.am.config.get("kannada_multilingual_stt", False)))
+        if hasattr(self.speaker, "lang_voice"):
+            voice = None
+            if kn:
+                from .text_to_speech import installed_voices
+                voice = ("Soumya", 165) if "Soumya" in installed_voices() else None
+            self.speaker.lang_voice = voice
+
+    def _voice_commands(self, command: str) -> bool:
+        """'switch to developer mode', 'be more concise', 'speak slowly', 'stop analysing my mood' ... -> handled here."""
+        mk = parse_mode(command)
+        if mk:
+            self.set_mode(mk)
+            kn = MODES[mk].language == "kn"
+            self._speak(("ಕನ್ನಡ ಮೋಡ್ ಸಕ್ರಿಯವಾಗಿದೆ." if kn else f"{MODES[mk].label} mode.") if mk != "listening" else "Listening mode. I'll only transcribe until you switch back.")
+            return True
+        st = parse_style(command)
+        if st:
+            what, val = st
+            if what == "reset":
+                self.style = Style(mood_aware=self.style.mood_aware)
+                msg = "Back to my normal style."
+            elif what == "mood":
+                self.style.mood_aware = val == "on"
+                msg = "Okay, I'll stop reading your mood." if val == "off" else "Okay, I'll pay attention to how you sound again."
+            else:
+                setattr(self.style, what, val)
+                msg = {"concise": "Shorter answers from now on.", "detailed": "I'll explain in detail.",
+                       "slow": "Speaking more slowly.", "fast": "Speaking faster."}[val]
+            self._apply_mode()
+            self._emit("style", value={"length": self.style.length, "pace": self.style.pace, "mood_aware": self.style.mood_aware})
+            self._speak(msg)
+            return True
+        return False
+
+    def _update_mood(self, command: str, h: Heard) -> None:
+        if not self.style.mood_aware:
+            self.mood = Mood()
+        else:
+            self.mood = estimate(command, feats=h.feats, baseline=self._base)
+        f = h.feats
+        if f and h.speaker and f.get("secs", 0) > 1.2:               # learn what is normal for *you*, slowly
+            for k in self._base:
+                if f.get(k):
+                    self._base[k] = 0.9 * self._base[k] + 0.1 * f[k]
+        self._emit("mood", value={"label": self.mood.label, "confidence": self.mood.confidence, "stated": self.mood.stated})
+
+    def _context(self, text: str) -> str:
+        """Per-turn extras for Claude: shared memory, a tentative mood hint, the voice mode. Both assistants see the same."""
+        out = ""
+        if self.memory is not None:
+            out += self.memory.context_block(text)
+        if self.style.mood_aware:
+            out += self.mood.hint()
+        out += (mode_prompt(self.mode, self.style) + " ").lstrip() if (self.mode.prompt or self.style.length) else ""
+        return out
+
+    def _brain_status(self, ok: bool, detail: str) -> None:
+        if ok == self._brain_ok:
+            return
+        self._brain_ok = ok
+        if self.metrics is not None:
+            self.metrics.event("recovery" if ok else "error", "Claude reachable again" if ok else f"Claude unreachable ({detail})")
+        self._emit("brain", value={"ok": ok, "detail": detail})
+        self.log("Claude is reachable again." if ok else f"Claude is unreachable ({detail}).")
 
     # -- long utterances: a pause in the middle of a thought should not trigger an answer ------------
     def _unfinished(self, text: str) -> bool:
@@ -391,8 +503,12 @@ class Assistant:
         self._inflight = True
 
         def pump() -> None:
+            t_pump, got = self.clock(), False
             try:
                 for sent in stream:
+                    if not got and self.metrics is not None:
+                        got = True
+                        self.metrics.record("claude_first", self.clock() - t_pump)
                     q.put(sent)
             except Exception as e:
                 q.put(f"Something went wrong: {type(e).__name__}.")
@@ -444,9 +560,12 @@ class Assistant:
             self._emit("task", value={"status": "running", "text": act.params.get("task") or act.params.get("request") or "improving myself"})
         if act.kind in ("learn", "forget") and hasattr(self.responder, "warm"):
             threading.Thread(target=self.responder.warm, daemon=True).start()      # new lessons = new instructions: re-prime
-        self.log(f"action: {act.kind} {act.params} -> {result}")
+        shown = {k: ("<not logged>" if act.kind in ("remember", "correct_memory") and k == "text" else v) for k, v in act.params.items()}
+        if self.memory is not None and act.kind in ("remember", "forget_memory", "forget_all_memories", "correct_memory"):
+            self._emit("memory", value={"count": self.memory.count()})
+        self.log(f"action: {act.kind} {shown} -> {result}")
         if self.audit:
-            self.audit.write("action", kind=act.kind, params=act.params, risk=act.risk,
+            self.audit.write("action", kind=act.kind, params=shown, risk=act.risk,
                              speaker=h.speaker, persona=self.persona_key, result=result)
         if result:
             self._speak(f"{self.responder.phrase('ack', 'Done.')} {result}")
@@ -458,7 +577,7 @@ class Assistant:
         self._emit("task", value={"status": "done", "text": text})
         if self.audit:
             self.audit.write("agent_done", summary=text)
-        if self.active_until > self.clock():                      # never break the silence after 'stop'
+        if self.active_until > self.clock() and not self.mode.quiet_notifications:   # never break the silence after 'stop'
             self._speak(f"{self.responder.phrase('ack', 'Done.')} {text}")
 
     def go_silent(self) -> None:

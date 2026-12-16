@@ -150,3 +150,24 @@ shell command, and every action is logged to `data/audit.log`.
   "full screen", "next tab", "type hello world" (asks first; never into a terminal)
 - Info: "what's the battery", "system status"; "emergency stop" halts everything.
 Run both personas at once: `scripts/enroll.py` once, then `scripts/assistant.py` ("Vicktor, ..." / "Doom, ...").
+
+
+## Shared memory, voice modes, mood hints (both assistants)
+- **Python 3.10+** is required (developed on 3.12): `uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.txt`.
+- **Memory** (`data/memory.db`, SQLite, owner-only): "remember this idea …", "remember the decision …", "remember for the vicktor project …",
+  "what do you remember about …", "correct memory 3 to …", "delete memory 3", "forget all my memories" (asks first). Vicktor and Doom read the
+  same file, so what you tell one the other knows. Anything that looks like a password, key, card number or code is refused, and is
+  not written to the transcript or logs either. Retrieval is keyword-scored; there is no vector database until it is needed.
+- **15 voice modes**: normal, professional, developer, learning, creative, companion, fast, deep thinking, quiet, secure, kannada, listening,
+  task, research, do not disturb ("switch to developer mode", "activate deep thinking", "enable quiet mode", "speak Kannada"). A mode adds
+  instructions for the same Claude brain and adjusts speaking speed; *listening* only transcribes, *secure* asks before every action,
+  *quiet* / *do not disturb* hold back background announcements. Also: "be more concise", "explain in detail", "speak slowly", "talk normally".
+- **Mood hint**: loudness, pace, pitch movement (relative to your own average) and wording give a *tentative* hint to Claude (confidence capped
+  at 60 %, usually "unclear"). What you say about how you feel always wins; "stop analysing my mood" turns it off. It is not a diagnosis.
+- **Kannada**: Claude answers in Kannada script and the macOS Kannada voice (Soumya) speaks it. Speech input uses the fast English model,
+  which writes Kannada phonetically in English letters that Claude reads. A multilingual Whisper is opt-in (`kannada_multilingual_stt: true`):
+  in testing `small` was unreliable and `large-v3-turbo` took about 10 s per utterance on this Mac, so neither is the default.
+- **Latency** (dashboard card and `/api/metrics`): measured p50/p95/p99 for speech recognition, Claude's first words and first audible sound,
+  against the 1.5 s target. Local answers meet it; Claude-backed answers usually land around 1.5-2.1 s (plus ~0.45 s waiting for you to finish).
+- **If Claude is unreachable** it retries once, says so out loud, keeps the conversation, shows it on the dashboard, and never answers with
+  another model pretending to be Claude.

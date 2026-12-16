@@ -29,11 +29,12 @@ class MacController:
                  run: Callable = subprocess.run, apps: Optional[List[str]] = None,
                  on_stop: Optional[Callable[[], None]] = None, now: Callable = dt.datetime.now,
                  agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, training=None,
-                 exchange: Optional[Callable[[], list]] = None):
+                 exchange: Optional[Callable[[], list]] = None, memory=None):
         self.approved = [Path(p).expanduser().resolve() for p in (approved_dirs or
                          [HOME / "Documents", HOME / "Desktop", HOME / "Downloads", HOME / "Pictures"])]
         self.projects = {k.lower(): Path(v).expanduser() for k, v in (projects or {}).items()}
         self._run, self._apps, self.on_stop, self.now = run, apps, on_stop, now
+        self.memory = memory
         self.agent, self.notify = agent, notify
         self.improver, self.training, self.exchange = improver, training, exchange or (lambda: [])
 
@@ -268,6 +269,39 @@ class MacController:
         esc = text.replace("\\", "\\\\").replace('"', '\\"')
         self._osa(f'tell application "System Events" to keystroke "{esc}"')
         return f"Typed into {front or 'the front app'}."
+
+    # -- shared memory ---------------------------------------------------------------------------------
+    def do_remember(self, text: str, kind: str = "note", project: Optional[str] = None) -> str:
+        if self.memory is None:
+            return "Memory isn't set up."
+        r = self.memory.add(text, kind, project, source="voice")
+        if not r["ok"]:
+            return r["reason"]
+        return "I already had that noted." if r.get("duplicate") else f"Saved as memory {r['id']}."
+
+    def do_recall(self, query: str) -> str:
+        if self.memory is None:
+            return "Memory isn't set up."
+        rows = self.memory.all(3) if query == "recent" else self.memory.search(query, 3)
+        if not rows:
+            return "I don't have anything saved about that."
+        return "Here's what I have. " + " ".join(f"Memory {r['id']}, {r['kind']}: {r['text']}." for r in rows)
+
+    def do_forget_memory(self, mem_id: int) -> str:
+        if self.memory is None:
+            return "Memory isn't set up."
+        return f"Deleted memory {mem_id}." if self.memory.delete(mem_id) else "There's no memory with that number."
+
+    def do_forget_all_memories(self) -> str:
+        if self.memory is None:
+            return "Memory isn't set up."
+        return f"Deleted all {self.memory.delete(None)} memories."
+
+    def do_correct_memory(self, mem_id: int, text: str) -> str:
+        if self.memory is None:
+            return "Memory isn't set up."
+        r = self.memory.update(mem_id, text)
+        return f"Corrected memory {mem_id}." if r["ok"] else r["reason"]
 
     # -- teaching and self-improvement --------------------------------------------------------------
     def do_learn(self, text: str) -> str:

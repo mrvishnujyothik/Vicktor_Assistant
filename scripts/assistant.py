@@ -16,6 +16,8 @@ from backend.intelligence.response_generator import Responder, load_env  # noqa:
 from backend.automation.agent_runner import AgentRunner  # noqa: E402
 from backend.automation.self_improver import SelfImprover  # noqa: E402
 from backend.intelligence.training import TrainingStore  # noqa: E402
+from backend.memory.store import MemoryStore  # noqa: E402
+from backend.api.metrics import Metrics  # noqa: E402
 from backend.automation.mac_controller import MacController  # noqa: E402
 from backend.security.audit_logger import AuditLog  # noqa: E402
 from backend.voice.assistant import Assistant  # noqa: E402
@@ -67,6 +69,7 @@ def main():
         am.config["barge_in"] = True
     start = am.config.get("default_persona", "vicktor")
     training = TrainingStore()
+    memory, metrics = MemoryStore(), Metrics()
     resp = Responder(am.config.get("claude_model", "claude-haiku-5-5"), persona=start,
                      persona_models={"doom": am.config["doom_model"]} if am.config.get("doom_model") else None,
                      address_as=am.config.get("address_as"), brain=am.config.get("brain", "auto"),
@@ -76,7 +79,7 @@ def main():
           f"Brain: {resp.brain_name if resp.uses_claude else 'local rules only (log in to Claude Code or set ANTHROPIC_API_KEY)'}")
     root = Path(__file__).resolve().parents[1]
     mac = MacController(projects={"vicktor": str(root), **(am.config.get("projects") or {})}, agent=AgentRunner(),
-                        improver=SelfImprover(), training=training, exchange=lambda: resp.history[-2:])
+                        improver=SelfImprover(), training=training, exchange=lambda: resp.history[-2:], memory=memory)
     speaker = Speaker(am)
     speaker.set_persona(PERSONAS[start])
     speaker.warm(PERSONAS.values())        # pre-load both voices: switching Vicktor <-> Doom is instant
@@ -91,7 +94,7 @@ def main():
     root_dir = Path(__file__).resolve().parents[1]
     bus = None if a.no_ui else EventBus(persist=root_dir / "data" / "history.jsonl")
     asst = Assistant(am, WhisperSTT(a.model), SileroVAD(), speaker, resp, match_persona, verifier=verifier,
-                     automation=None if a.no_automation else mac, audit=AuditLog(), bus=bus)
+                     automation=None if a.no_automation else mac, audit=AuditLog(), bus=bus, memory=memory, metrics=metrics)
     if bus is not None:
         token = load_or_create(root_dir / "data" / "ui_token")     # stable across restarts
         bus.emit("devices", value={"mic": am.input_device().name, "speaker": am.output_device().name,
@@ -105,7 +108,8 @@ def main():
             ver = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=root_dir, timeout=3).stdout.strip() or "dev"
         except Exception:
             ver = "dev"
-        serve(create_app(bus, asst, token, version=ver), a.ui_port)
+        bus.emit("memory", value={"count": memory.count()})
+        serve(create_app(bus, asst, token, version=ver, memory=memory, metrics=metrics), a.ui_port)
         start_system_monitor(bus)
         url = f"http://127.0.0.1:{a.ui_port}/?token={token}"
         print(f"Dashboard: {url}")

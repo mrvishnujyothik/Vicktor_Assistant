@@ -62,7 +62,8 @@ def _origin_ok(origin: Optional[str], host: Optional[str]) -> bool:
     return o.hostname in ("127.0.0.1", "localhost") and (host or "").split(":")[0] in ("127.0.0.1", "localhost")
 
 
-def create_app(bus: EventBus, controller: Controller, token: str, dist: Path = DIST, version: str = "dev") -> FastAPI:
+def create_app(bus: EventBus, controller: Controller, token: str, dist: Path = DIST, version: str = "dev",
+               memory=None, metrics=None) -> FastAPI:
     started = time.time()
     app = FastAPI(title="Vicktor console", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -77,6 +78,22 @@ def create_app(bus: EventBus, controller: Controller, token: str, dist: Path = D
     def health():
         """No token needed: lets the page tell 'server is down' apart from 'my token is stale'."""
         return {"ok": True, "version": version, "started": started}
+
+    @app.get("/api/metrics", dependencies=[Depends(auth)])
+    def get_metrics():
+        """Measured latency per stage (p50/p95/p99) against the 1.5 s first-audio target. Empty until real samples exist."""
+        return metrics.summary() if metrics is not None else {"stages": {}, "target_first_audio": 1.5, "within_target": None, "errors": [], "recoveries": []}
+
+    @app.get("/api/memory", dependencies=[Depends(auth)])
+    def get_memory():
+        return {"count": memory.count() if memory else 0, "items": memory.all(50) if memory else []}
+
+    @app.delete("/api/memory/{mem_id}", dependencies=[Depends(auth)])
+    def delete_memory(mem_id: int):
+        if memory is None or not memory.delete(mem_id):
+            raise HTTPException(404, "no such memory")
+        bus.emit("memory", value={"count": memory.count()})
+        return {"ok": True}
 
     @app.get("/api/snapshot", dependencies=[Depends(auth)])
     def snapshot():

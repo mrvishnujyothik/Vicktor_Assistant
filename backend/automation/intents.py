@@ -45,6 +45,24 @@ def parse(text: str) -> Optional[Action]:
         return Action("emergency_stop", SAFE, describe="stopping everything")
     if re.search(r"\b(take|capture|grab) (a |the )?screenshot\b|\bscreenshot\b", t):
         return Action("screenshot", SAFE, describe="taking a screenshot")
+    # -- shared memory (both assistants read and write the same notes) -------------------------------
+    m = re.match(r"^(?:please )?(?:remember|save|store|note(?: down)?|make a note of|keep in mind)(?: this| the| my| that)?(?: (idea|decision|fact|note|task|problem|project))?"
+                 r"(?: that|:|,)? ?(?:for (?:the )?([a-z0-9 _-]{2,30}?) project[:,]? )?(.{4,})$", t)
+    if m and not re.match(r"^(?:i prefer|i like|always|never|you should|answer|speak|talk|be |call me|use )", m.group(3)):
+        return Action("remember", SAFE, {"text": m.group(3), "kind": m.group(1) or "note", "project": (m.group(2) or "").strip() or None},
+                      "saving that to memory")
+    m = re.match(r"^(?:what (?:do you|did you|have you) (?:remember|save[d]?|store[d]?|note[d]?)(?: about| on)?|recall|search (?:your )?memory for|what did we (?:decide|say|discuss)(?: about| on)?|"
+                 r"(?:do you )?remember(?: anything)? about|look up in (?:your )?memory)\s*(.*)$", t)
+    if m and not re.search(r"how i like", t):
+        return Action("recall", SAFE, {"query": m.group(1).strip() or "recent"}, "searching memory")
+    m = re.match(r"^(?:forget|delete|remove) (?:memory|note) (?:number )?(\d{1,5})$", t)
+    if m:
+        return Action("forget_memory", SAFE, {"mem_id": int(m.group(1))}, f"deleting memory {m.group(1)}")
+    if re.match(r"^(?:forget|delete|erase|clear) (?:everything|all)(?: of)?(?: your| my| the)? (?:memory|memories|notes)$|^(?:wipe|clear) (?:your |my )?memory$", t):
+        return Action("forget_all_memories", CONFIRM, describe="delete every saved memory")
+    m = re.match(r"^(?:correct|change|update|fix) (?:memory|note) (?:number )?(\d{1,5}) (?:to|so it says|saying) (.{4,})$", t)
+    if m:
+        return Action("correct_memory", SAFE, {"mem_id": int(m.group(1)), "text": m.group(2)}, f"correcting memory {m.group(1)}")
     # -- teaching and self-improvement ------------------------------------------------------------
     m = re.match(r"^(?:please )?(?:learn|remember) that (.+)$|^(?:from now on|next time|going forward)[, ]+(.+)$", t)
     if m:

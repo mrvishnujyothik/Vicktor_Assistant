@@ -36,11 +36,14 @@ class WhisperSTT:
     """Fast model first; when it is unsure, a bigger model gets a second look. That keeps clear speech at ~0.3 s and
     spends the extra ~0.7 s only on the clips that would otherwise be misunderstood (noisy, distant, accented)."""
 
+    multilingual, multi, multi_name = False, None, "small"     # class defaults: Kannada+English model is optional
+
     def __init__(self, model: str = "base.en", language: str = "en", second: str = "small.en", retry_below: float = 0.72):
         from faster_whisper import WhisperModel
         self.language, self.retry_below, self.second_name = language, retry_below, second
         self.model = WhisperModel(model, device="cpu", compute_type="int8")
         self.big = None
+        self.multi, self.multi_name, self.multilingual = None, "small", False   # Kannada+English: a multilingual model, loaded on demand
         if second and second != model:
             threading.Thread(target=self._load_big, args=(second,), daemon=True, name="stt-second").start()
 
@@ -53,10 +56,29 @@ class WhisperSTT:
         except Exception:
             self.big = None                                   # offline / no download: the fast model alone is fine
 
+    def set_multilingual(self, on: bool) -> None:
+        """Kannada mode: use a multilingual model with automatic language choice, so Kannada, English and mixed speech work."""
+        self.multilingual = bool(on)
+        if on and self.multi is None:
+            threading.Thread(target=self._load_multi, daemon=True, name="stt-multi").start()
+
+    def _load_multi(self) -> None:
+        try:
+            from faster_whisper import WhisperModel
+            m = WhisperModel(self.multi_name, device="cpu", compute_type="int8")
+            with ML_LOCK:
+                self.multi = m
+        except Exception:
+            self.multi = None
+
     def transcribe(self, audio: np.ndarray) -> Transcript:
         with ML_LOCK:
             t0 = time.time()
             audio = normalize_peak(audio.astype(np.float32))
+            if self.multilingual and self.multi is not None:
+                tr = self._run(self.multi, audio, auto=True)
+                tr.seconds = time.time() - t0
+                return tr
             tr = self._run(self.model, audio)
             if tr.text.strip(" .") and tr.confidence < self.retry_below and self.big is not None and len(audio) / 16000 < 30:
                 tr2 = self._run(self.big, audio)
@@ -65,11 +87,11 @@ class WhisperSTT:
             tr.seconds = time.time() - t0
             return tr
 
-    def _run(self, model, audio: np.ndarray) -> Transcript:
+    def _run(self, model, audio: np.ndarray, auto: bool = False) -> Transcript:
         t0 = time.time()
         segs, info = model.transcribe(
-            audio, language=self.language, beam_size=3, vad_filter=False, condition_on_previous_text=False,
-            initial_prompt=VOCAB)  # biases spelling of names and commands
+            audio, language=None if auto else self.language, beam_size=3, vad_filter=False, condition_on_previous_text=False,
+            initial_prompt=None if auto else VOCAB)  # biases spelling of names and commands
         # Whisper reports how likely a segment is non-speech / how unsure it is: drop the ones it doubts
         kept = [x for x in segs if not (x.no_speech_prob > 0.6 and x.avg_logprob < -0.7) and x.avg_logprob > -1.5]
         text = " ".join(x.text.strip() for x in kept).strip()
