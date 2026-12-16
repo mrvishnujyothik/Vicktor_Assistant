@@ -104,6 +104,14 @@ class Assistant:
                     self.audit.write("cancelled", kind=act.kind, speaker=h.speaker)
                 return
         self.pending = None
+        if QUIET_WORDS.search(command.lower()):                 # silent standby until you say a wake name
+            self.speaker.stop()
+            self.active_until = 0.0
+            self.pending = None
+            self.log("(standing by silently until called)")
+            if self.audit:
+                self.audit.write("quiet", speaker=h.speaker)
+            return
         if STOP_WORDS.match(command.strip().lower()):
             self.speaker.stop()
             was_active = self.active_until > now
@@ -114,14 +122,6 @@ class Assistant:
         if SLEEP_WORDS.search(command.lower()):
             self.active_until = 0.0
             self._speak(self.responder.phrase("sleep", "Okay. Say Vicktor when you need me."))
-            return
-        if QUIET_WORDS.search(command.lower()):                 # silent standby until you say a wake name
-            self.speaker.stop()
-            self.active_until = 0.0
-            self.pending = None
-            self.log("(standing by silently until called)")
-            if self.audit:
-                self.audit.write("quiet", speaker=h.speaker)
             return
         act = parse_action(command) if self.automation else None
         if act is not None:
