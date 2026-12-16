@@ -18,11 +18,18 @@ from .noise_filter import RepeatGate, internally_repeated, is_hallucination
 
 GREETING = re.compile(r"^\W*(hello|hallo|hi|hey|okay|ok)\b", re.I)
 # A bare "stop" (not "stop the music", which is a media command): silences everything until you call again.
+ACTION_NOTE = ("[You can operate the owner's Mac, but only through these fixed phrases: open <app>; close <app>; set the volume to <0-100>; "
+               "volume up; volume down; mute; take a screenshot; search for <text>; open <folder> folder; find file <name>; open file <name>; "
+               "create a folder called <name> on the desktop; take a note saying <text>; run the tests; git status; pause the music; next track; "
+               "minimize the window; full screen; lock the screen; remember <text>; what do you remember about <topic>. If the owner's request is "
+               "clearly one of these, even in different words or after a mishearing, reply with ONLY one line: ACTION: <that phrase> . "
+               "Nothing else; the system announces the result. Otherwise answer normally and never claim you did something you did not.] ")
+ACTION_LINE = re.compile(r"^ACTION:\s*(.+)$", re.I | re.S)
 READ_ONLY = {"emergency_stop", "status", "lessons", "recall", "git_status", "find_file", "feedback"}
 STRICT_STOP = re.compile(r"^(?:ok(?:ay)? |please |hey )*(stop|cancel|quiet|shut up|never ?mind|be quiet|enough|silence)"
                          r"(?: (?:it|that|talking|now|please|everything|responding|listening|speaking))*$")
 STOP_WORDS = re.compile(r"^(stop|cancel|quiet|shut up|never ?mind|be quiet)\b")
-_NAME = r"(doom|doctor doom|dr doom|vicktor|victor|viktor|jarvis)"
+_NAME = r"(doom|doctor doom|dr doom|vicktor|victor|viktor|vista|vickter|jarvis)"
 SWITCH = re.compile(r"^(?:(?:please|let(?:'s| us|s)|can you|could you|i(?:'d| would) like to|i want to|i need to|now) )*"
                     r"(?:(?:switch|change|go|hand me over|hand over|swap) (?:me )?(?:over )?(?:back )?to|let me (?:talk|speak) (?:to|with)|"
                     r"(?:talk|speak) (?:to|with)|put on|bring (?:in|up)|get me|call(?: in)?|activate|open|launch|start|use|summon|wake) "
@@ -250,7 +257,7 @@ class Assistant:
         if in_conversation:
             command = h.command if h.woke else h.text
         elif self.strict:
-            if h.woke and (GREETING.match(h.text) or owner_like):
+            if h.woke and (GREETING.match(h.text) or owner_like or h.speaker_status == "unchecked"):
                 activating, command = True, h.command           # "Hello Vicktor", or simply his name in your voice, calls him
             else:
                 self.log(f"heard (ignored, standing by): {redact(h.text)!r}")
@@ -284,7 +291,8 @@ class Assistant:
         self._heard(h, True)
         if h.woke and h.persona and h.persona != self.persona_key:
             self.set_persona(h.persona)          # "Doom, ..." / "Vicktor, ..." picks the voice
-        sw = SWITCH.match(re.sub(r"[^\w\s']", " ", command.lower()).strip())
+        sw = SWITCH.match(re.sub(r"[^\w\s']", " ", command.lower()).strip()) or (
+            SWITCH.match(re.sub(r"[^\w\s']", " ", h.text.lower()).strip()) if h.woke else None)
         if sw:
             self._cancel_held()
             self.set_persona("doom" if "doom" in sw.group(1) else "vicktor")
@@ -296,6 +304,7 @@ class Assistant:
                 self._speak(self.responder.phrase("ready", "Ready."))
                 return
             command = rest                                    # "switch to Doom and explain X" -> Doom answers X
+        self._last_h = h
         self._t_req = (self.clock(), 0.0 if h.typed else float(h.latency_after_speech)) if command.strip() else None
         if self.metrics is not None and not h.typed:
             self.metrics.record("stt", float(h.stt_seconds))
@@ -346,22 +355,52 @@ class Assistant:
             self.log(f"(listening mode) {command}")
             self.active_until = self.clock() + self.follow_window
             return
-        act = parse_action((self._held + " " + command).strip() if (self._held and not h.woke) else command) if self.automation else None
+        text_for_action = (self._held + " " + command).strip() if (self._held and not h.woke) else command
+        act = parse_action(text_for_action) if self.automation else None
+        if act is None and self.automation and self._aliases() is not None:
+            learned = self._aliases().alias(text_for_action)            # a shortcut Claude worked out for you earlier
+            act = parse_action(learned) if learned else None
         if act is not None:
             self._cancel_held()
-            if act.risk == CONFIRM or (self.mode.confirm_actions and act.kind not in READ_ONLY):
-                self.pending = (act, now + 15)
-                self._emit("pending", value={"kind": act.kind, "describe": act.describe, "expires": 15})
-                threading.Timer(15.5, lambda a=act: self._expire_pending(a)).start()
-                self.active_until = now + 15
-                self._speak(self.responder.phrase("confirm", "Shall I {what}?", what=act.describe))
-                if self.audit:
-                    self.audit.write("confirm_requested", kind=act.kind, params=act.params, speaker=h.speaker)
-            else:
-                self._run(act, h)
+            self._dispatch(act, h, now)
             return
         self._respond_or_hold(command, h)
         self.active_until = self.clock() + self.follow_window
+
+    def _dispatch(self, act, h, now: float) -> None:
+        """Run an allowlisted action, or ask for a spoken yes first when it is risky (or in secure mode)."""
+        if act.risk == CONFIRM or (self.mode.confirm_actions and act.kind not in READ_ONLY):
+            self.pending = (act, now + 15)
+            self._emit("pending", value={"kind": act.kind, "describe": act.describe, "expires": 15})
+            threading.Timer(15.5, lambda a=act: self._expire_pending(a)).start()
+            self.active_until = now + 15
+            self._speak(self.responder.phrase("confirm", "Shall I {what}?", what=act.describe))
+            if self.audit:
+                self.audit.write("confirm_requested", kind=act.kind, params=act.params, speaker=h.speaker)
+        else:
+            self._run(act, h)
+
+    def _aliases(self):
+        return getattr(self.responder, "training", None)
+
+    def _claude_routed(self, phrase: str) -> None:
+        """Claude understood a request the local rules did not and named an allowlisted action for it. The phrase goes through
+        the very same parser, risk rules and confirmations as a spoken command: Claude can only pick, never invent, actions."""
+        act = parse_action(phrase) if self.automation else None
+        h = getattr(self, "_last_h", None)
+        if act is None or h is None:
+            self._speak("I understood that, but I can't do it yet.")
+            return
+        self.log(f"claude routed -> {phrase!r}")
+        if self.audit:
+            self.audit.write("routed", phrase=phrase, speaker=h.speaker)
+        tr = self._aliases()
+        try:
+            if tr is not None and hasattr(tr, "add_alias") and h.text:
+                tr.add_alias(self._routed_from, phrase)                  # next time this wording works instantly, without Claude
+        except OSError:
+            pass                                                         # never let bookkeeping stop the action itself
+        self._dispatch(act, h, self.clock())
 
     # -- voice modes, speaking style, mood hint, shared-memory context --------------------------------------
     def set_mode(self, key: str) -> None:
@@ -434,6 +473,8 @@ class Assistant:
         if self.style.mood_aware:
             out += self.mood.hint()
         out += (mode_prompt(self.mode, self.style) + " ").lstrip() if (self.mode.prompt or self.style.length) else ""
+        if self.automation is not None and not self.mode.listen_only:
+            out += ACTION_NOTE
         return out
 
     def _brain_status(self, ok: bool, detail: str) -> None:
@@ -496,6 +537,8 @@ class Assistant:
             return
         if unsure and hasattr(self.responder, "unsure_next"):
             self.responder.unsure_next = True                   # Claude is told to ask 'Did you mean…?' rather than guess
+        routed: list = []
+        norm_cmd = re.sub(r"\s+", " ", re.sub(r"[^\w\s']", " ", command.lower())).strip()
         stream = (self.responder.reply_stream(command) if hasattr(self.responder, "reply_stream")
                   else iter([self.responder.reply(command)]))
         q: "queue.Queue" = queue.Queue()
@@ -509,11 +552,21 @@ class Assistant:
                     if not got and self.metrics is not None:
                         got = True
                         self.metrics.record("claude_first", self.clock() - t_pump)
+                    m = ACTION_LINE.match(sent.strip())
+                    if m:                                              # Claude chose an allowlisted action: not for speaking
+                        routed.append(m.group(1).strip(" .\"'"))
+                        continue
+                    if routed:
+                        continue                                       # ignore any chatter after the action line
                     q.put(sent)
             except Exception as e:
                 q.put(f"Something went wrong: {type(e).__name__}.")
             finally:
                 q.put(END)
+            if routed and self._gen == gen:
+                self._routed_from = norm_cmd
+                self._inflight = False
+                self._claude_routed(routed[0])
 
         threading.Thread(target=pump, daemon=True, name="reply").start()
 

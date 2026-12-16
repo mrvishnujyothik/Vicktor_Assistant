@@ -171,3 +171,10 @@ Run both personas at once: `scripts/enroll.py` once, then `scripts/assistant.py`
   against the 1.5 s target. Local answers meet it; Claude-backed answers usually land around 1.5-2.1 s (plus ~0.45 s waiting for you to finish).
 - **If Claude is unreachable** it retries once, says so out loud, keeps the conversation, shows it on the dashboard, and never answers with
   another model pretending to be Claude.
+
+## Calling him, and understanding what you mean
+- **Calling by name:** after "stop" (or at start-up) his name in your voice wakes him: "Hello Doom", "Doom, ...", "So, Doom.", "How are you, Doom?",
+  "Switch to Vicktor." A name in the middle of a sentence ("tell me about the Doom game") does not. Common mishearings such as "Vista" count too.
+- **Claude as interpreter:** when the built-in phrases do not match, Claude may reply with one line `ACTION: <fixed phrase>`; the system runs that
+  phrase through the same allowlist, risk rules and spoken confirmations as any command (Claude can pick actions, not invent them).
+  Wordings that worked are saved in `data/training/aliases.json` (owner-only) and run instantly, without Claude, next time.

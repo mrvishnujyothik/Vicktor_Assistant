@@ -35,7 +35,7 @@ def match_wake_word(text: str, threshold: float = 0.75) -> Optional[Tuple[str, f
 # --- multi-persona wake words -------------------------------------------------
 _TITLES = {"doctor", "dr"}
 _NAMES = {
-    "vicktor": (ALIASES, 0.75),
+    "vicktor": (ALIASES | {"vista", "vickter", "victer", "viktar", "vikter", "victus"}, 0.75),
     "doom": ({"doom", "doon", "doomed", "dune", "dome", "doom's", "doomm"}, 0.85),   # short word -> stricter fuzzy match
 }
 
@@ -57,4 +57,14 @@ def match_persona(text: str):
             score = 1.0 if cand in aliases else _sim(cand, key)
             if score >= th:
                 return " ".join(words[start + n:]), round(score, 2), key
+    # vocative: "So, Doom." / "How are you, Doom?" / "Switch to Vicktor." -> the name near the start or at the end still addresses him.
+    # (a name in the middle of a sentence, e.g. "tell me about the Doom game now", does not.)
+    for i, w in enumerate(words):
+        if i == 0 or not (i == len(words) - 1 or re.search(re.escape(w) + r"\s*[,.!?]", text.lower())):
+            continue                      # the name must end the sentence or be set off by punctuation
+        for key, (aliases, th) in _NAMES.items():
+            score = 1.0 if w in aliases else _sim(w, key)
+            if score >= max(th, 0.85):
+                rest = " ".join(words[:i] + words[i + 1:])
+                return ("" if rest in {"so", "well", "um", "uh", "hey", "hi", "ok", "okay", "then", "now", "please", "and"} else rest), round(score, 2), key
     return None

@@ -287,3 +287,66 @@ def test_claude_outage_is_reported_retried_once_and_never_faked(tmp_path):
     a.handle(H("and the date?"))
     settle(a, spk); time.sleep(0.3)
     assert a._brain_ok is True and met.summary()["recoveries"]
+
+
+# ------------------------------------------------------------------ name anywhere, Claude-routed actions, learned shortcuts
+def test_name_addressed_at_the_end_or_set_off_wakes_but_mid_sentence_does_not():
+    for t, key in (("So, Doom.", "doom"), ("How are you, Doom?", "doom"), ("Switch to Vicktor.", "vicktor"), ("Can you switch to Doom?", "doom"),
+                   ("Vista, open safari", "vicktor")):
+        assert match_persona(t) and match_persona(t)[2] == key, t
+    assert match_persona("So, Doom.")[0] == ""                                    # filler is not a command
+    for t in ("the doom of rome", "tell me about the Doom game now", "what time is it"):
+        assert match_persona(t) is None, t
+
+
+def test_in_standby_his_name_in_your_voice_wakes_him_and_switch_works():
+    a, spk, mem, met, r = make(__import__("pathlib").Path(__import__("tempfile").mkdtemp()), Recorder(), strict_activation=True)
+    a.active_until = 0.0
+    a.handle(H("So, Doom."))
+    assert a.persona_key == "doom" and a.active_until > 0
+    a.go_silent()
+    a.handle(H("Switch to Vicktor."))
+    settle(a, spk)
+    assert a.persona_key == "vicktor" and a.active_until > 0
+    a.go_silent()
+    a.handle(H("How are you, Doom?", None, "unknown"))                            # a clearly different voice still cannot call him
+    assert a.active_until == 0.0
+
+
+class Router(SlowClaude):
+    def __init__(self, phrase): super().__init__(parts=(f"ACTION: {phrase}",)); self.calls = 0
+    def stream(self, model, system, messages):
+        self.calls += 1
+        yield from super().stream(model, system, messages)
+
+
+def test_claude_picks_an_allowlisted_action_and_the_shortcut_is_learned(tmp_path):
+    from backend.intelligence.training import TrainingStore
+    ran = []
+    cl = Router("open safari")
+    a, spk, mem, met, r = make(tmp_path, cl)
+    r.training = TrainingStore(tmp_path / "t")
+    a.automation._run = lambda *c, **k: (ran.append(c), type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})())[1]
+    a.automation._apps = ["Safari", "Notes"]
+    a.handle(H("could you bring up the web browser for me?"))
+    settle(a, spk); time.sleep(0.5)
+    assert any("Safari" in str(c) for c in ran), ran
+    assert not any("ACTION" in t for _, t in spk.said)                            # the routing line is never spoken
+    assert r.training.alias("could you bring up the web browser for me?") == "open safari"
+    n = cl.calls
+    a.handle(H("could you bring up the web browser for me?"))                       # second time: instant, no Claude
+    time.sleep(0.3)
+    assert cl.calls == n and len(ran) == 2
+
+
+def test_claude_cannot_invent_or_escalate_actions(tmp_path):
+    cl = Router("rm -rf ~")
+    a, spk, mem, met, r = make(tmp_path, cl)
+    a.handle(H("please wipe my home folder?"))
+    settle(a, spk); time.sleep(0.4)
+    assert a.pending is None and any("can't do it" in t for _, t in spk.said)
+    cl2 = Router("close notes")                                                    # risky: still needs a spoken yes
+    a2, spk2, *_ = make(tmp_path, cl2)
+    a2.handle(H("shut that notes thing down?"))
+    settle(a2, spk2); time.sleep(0.4)
+    assert a2.pending is not None and a2.pending[0].kind == "quit_app"

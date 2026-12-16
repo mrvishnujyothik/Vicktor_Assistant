@@ -125,3 +125,53 @@ class TrainingStore:
         rows = self._read("auto.jsonl")
         rows.append({"t": time.time()})
         self._write("auto.jsonl", rows[-20:])
+
+
+# ---- shortcuts: wordings Claude worked out for an action, remembered so the next time is instant -------------------
+import json as _json  # noqa: E402
+import re as _re  # noqa: E402
+
+_ALIAS_MAX = 300
+
+
+def _akey(text: str) -> str:
+    return _re.sub(r"\s+", " ", _re.sub(r"[^\w\s']", " ", text.lower())).strip()
+
+
+def _alias_path(self):
+    return self.dir / "aliases.json"
+
+
+def _alias_load(self) -> dict:
+    try:
+        return _json.loads(_alias_path(self).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def alias(self, text: str):
+    return _alias_load(self).get(_akey(text))
+
+
+def add_alias(self, said: str, phrase: str) -> None:
+    k = _akey(said)
+    if not k or len(k.split()) > 12 or not phrase:
+        return
+    d = _alias_load(self)
+    d[k] = phrase.strip()[:120]
+    if len(d) > _ALIAS_MAX:
+        d.pop(next(iter(d)))
+    p = _alias_path(self)
+    p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    p.write_text(_json.dumps(d, indent=1, ensure_ascii=False))
+    try:
+        p.chmod(0o600)
+    except OSError:
+        pass
+
+
+def aliases(self) -> dict:
+    return _alias_load(self)
+
+
+TrainingStore.alias, TrainingStore.add_alias, TrainingStore.aliases = alias, add_alias, aliases
