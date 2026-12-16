@@ -9,7 +9,7 @@ function Meter({ label, value }: { label: string; value: number }) {
   );
 }
 
-export function Panels({ view }: { view: ViewState }) {
+export function Panels({ view, onPick }: { view: ViewState; onPick: (t: string) => void }) {
   const d = view.devices;
   return (
     <aside className="panels">
@@ -18,13 +18,14 @@ export function Panels({ view }: { view: ViewState }) {
         <dl>
           <dt>Microphone</dt><dd>{d.mic ?? "—"}</dd>
           <dt>Speaker</dt><dd>{d.speaker ?? "—"}</dd>
-          <dt>Talk-over</dt><dd>{d.duplex ? "On — you can interrupt" : "Off — mic muted while it speaks"}</dd>
+          <dt title="Whether you can interrupt by speaking while it talks">Talk-over</dt><dd>{d.duplex ? "On — you can interrupt" : "Off — mic muted while it speaks"}</dd>
         </dl>
       </section>
       <section className="card">
         <h3>Identity</h3>
         <dl>
           <dt>Voice gate</dt><dd>{view.gate.enabled ? `On — ${view.gate.profile ?? "owner"} only` : "Off — any voice"}</dd>
+          {view.gate.enabled && view.gate.threshold !== undefined && (<><dt>Match threshold</dt><dd>{view.gate.threshold.toFixed(2)} <span className="muted small">(higher = stricter)</span></dd></>)}
           <dt>Brain</dt><dd>{d.brain ?? "—"}</dd>
         </dl>
       </section>
@@ -44,11 +45,9 @@ export function Panels({ view }: { view: ViewState }) {
       <section className="card tips">
         <h3>Try saying</h3>
         <ul>
-          <li>“Doom, explain how SQL injection works”</li>
-          <li>“Vicktor, open Safari”</li>
-          <li>“Ask Claude to fix the failing tests”</li>
-          <li>“Switch to Doom”</li>
-          <li>“Emergency stop”</li>
+          {["Hello Doom, explain how SQL injection works", "Hello Vicktor, open Safari", "Ask Claude to fix the failing tests", "Switch to Doom", "Stop"].map((t) => (
+            <li key={t}><button className="linkbtn" onClick={() => onPick(t)} title="Put this in the command box">“{t}”</button></li>
+          ))}
         </ul>
       </section>
     </aside>

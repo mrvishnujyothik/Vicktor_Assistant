@@ -10,6 +10,7 @@ export interface Devices {
 export interface Gate {
   enabled?: boolean;
   profile?: string | null;
+  threshold?: number;
 }
 export interface Pending {
   kind: string;
@@ -27,7 +28,7 @@ export interface SystemStats {
 }
 
 export type Entry =
-  | { id: number; kind: "user"; text: string; ts: number; speaker: string | null; score: number; status: string; ignored: boolean }
+  | { id: number; kind: "user"; text: string; ts: number; speaker: string | null; score: number; status: string; ignored: boolean; reason: string; typed: boolean }
   | { id: number; kind: "assistant"; text: string; ts: number; persona: Persona }
   | { id: number; kind: "action"; text: string; ts: number; label: string }
   | { id: number; kind: "note"; text: string; ts: number; warn: boolean };

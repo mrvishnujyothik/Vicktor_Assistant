@@ -9,6 +9,8 @@ from typing import Callable, Optional
 
 import numpy as np
 
+from .noise_filter import too_quiet
+
 from .audio_manager import AudioManager
 from .vad import FRAME, SR, Segmenter
 
@@ -24,6 +26,7 @@ class Heard:
     speaker: Optional[str] = None      # verified profile name
     speaker_score: float = 0.0
     speaker_status: str = "unchecked"  # verified | uncertain | unknown | too_short | unchecked
+    typed: bool = False                # typed in the dashboard, not spoken
     persona: Optional[str] = None      # which wake name was used (match fn may return a 3rd item)
 
 
@@ -32,11 +35,12 @@ class Listener:
                  match: Callable, muted: Optional[Callable[[], bool]] = None,
                  on_speech_start: Optional[Callable[[], None]] = None,
                  verify: Optional[Callable] = None, seg_kwargs: Optional[dict] = None,
-                 on_level: Optional[Callable[[float], None]] = None):
+                 on_level: Optional[Callable[[float], None]] = None, min_dbfs: float = -52.0):
         self.am, self.stt, self.on_heard, self.match = am, stt, on_heard, match
         self.seg = Segmenter(vad, **(seg_kwargs or {}))
         self.verify = verify
         self.on_level = on_level
+        self.min_dbfs = min_dbfs
         self.on_speech_start = on_speech_start or (lambda: None)
         self.muted = muted or (lambda: False)  # lets later phases mute while TTS plays
         self._q: "queue.Queue[np.ndarray]" = queue.Queue(maxsize=200)
@@ -45,6 +49,8 @@ class Listener:
     def process_audio(self, audio: np.ndarray) -> None:
         """Run an utterance through STT + wake matching (also used by tests)."""
         t0 = time.time()
+        if too_quiet(audio, self.min_dbfs):
+            return  # far-away murmur / room tone: not worth transcribing
         tr = self.stt.transcribe(audio)
         if not tr.text.strip(" ."):
             return  # VAD false-trigger on noise: nothing was said

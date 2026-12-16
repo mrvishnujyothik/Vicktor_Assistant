@@ -44,5 +44,7 @@ class WhisperSTT:
             normalize_peak(audio.astype(np.float32)), language=self.language, beam_size=3,
             vad_filter=False, condition_on_previous_text=False,
             initial_prompt=VOCAB)  # biases spelling of names and commands
-        text = " ".join(s.text.strip() for s in segs).strip()
+        # Whisper reports how likely a segment is non-speech / how unsure it is: drop the ones it doubts
+        kept = [x for x in segs if not (x.no_speech_prob > 0.6 and x.avg_logprob < -0.7) and x.avg_logprob > -1.5]
+        text = " ".join(x.text.strip() for x in kept).strip()
         return Transcript(text, info.language, time.time() - t0)

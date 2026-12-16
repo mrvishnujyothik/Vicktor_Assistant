@@ -37,6 +37,7 @@ function apply(entries: Entry[], ev: Raw): Entry[] {
       entries.push({
         id: nextId++, kind: "user", text: String(ev.text ?? ""), ts, speaker: ev.speaker ?? null,
         score: Number(ev.score ?? 0), status: String(ev.status ?? ""), ignored: ev.accepted === false,
+        reason: String(ev.reason ?? ""), typed: !!ev.typed,
       });
       break;
     case "reply": {

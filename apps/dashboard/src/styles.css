@@ -85,3 +85,23 @@ dl { margin: 0; } dt { font-size: 11px; color: var(--muted); margin-top: 8px; } 
   main { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); } .orb { min-height: 170px; max-height: 210px; } .stage { padding-bottom: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+/* ---- review follow-ups ---- */
+:root { --muted: #a6b2c1; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.hdr-right { display: flex; gap: 8px; align-items: center; }
+.hint { font-size: 12.5px; color: var(--muted); text-align: center; max-width: 260px; margin: -8px 0 14px; min-height: 18px; }
+.chat-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 18px 0; }
+.toggle { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); cursor: pointer; }
+.convo-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.jump { position: absolute; right: 18px; bottom: 12px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); padding: 6px 12px; border-radius: 999px; cursor: pointer; box-shadow: 0 6px 20px #0008; }
+.msg.user.ignored { opacity: .42; } .msg.user.ignored:hover { opacity: .8; }
+.msg.group { align-self: center; max-width: 92%; align-items: center; }
+.groupbtn { background: transparent; border: 1px dashed var(--line); color: var(--muted); border-radius: 999px; padding: 4px 14px; cursor: pointer; font-size: 12px; }
+.groupbtn:hover { color: var(--text); border-color: #33415a; }
+.chip.match.good { color: #5fe3a1; border-color: #2c6b4c; } .chip.match.near { color: var(--warn); border-color: #6b4a14; } .chip.match.low { color: #ff8b96; border-color: #5a222c; }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--muted); cursor: pointer; text-align: left; font-size: 13px; }
+.linkbtn:hover { color: var(--accent); text-decoration: underline; }
+.tips ul { list-style: none; padding-left: 0; }
+.meta { flex-wrap: wrap; row-gap: 3px; } .msg.user .meta { justify-content: flex-end; }
+.chip { white-space: nowrap; }

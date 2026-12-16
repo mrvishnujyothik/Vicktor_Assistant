@@ -37,7 +37,7 @@ class Demo:
         self.bus.emit("pending", value=None)
         self.bus.emit("action", kind="quit_app", describe="Close Notes", result="Closed Notes." if ok else "Cancelled.")
     def ui_text(self, t):
-        self.bus.emit("heard", text=t, woke=True, speaker="owner", score=0.82, status="verified", accepted=True)
+        self.bus.emit("heard", text=t, woke=True, speaker="owner", score=1.0, status="verified", accepted=True, typed=True)
         if "close" in t.lower():
             self.bus.emit("pending", value={"kind": "quit_app", "describe": "Close the app Notes", "expires": 15}); return
         threading.Thread(target=self.say_as, args=(f"You said: {t}. In the real assistant I would act on that, Master Vishnu.",), daemon=True).start()
@@ -49,14 +49,16 @@ def main():
     d = Demo(bus)
     token = "demo"
     bus.emit("devices", value={"mic": "EMEET OfficeCore M1A", "speaker": "EMEET OfficeCore M1A", "brain": "Claude subscription (Claude Code CLI)", "duplex": True})
-    bus.emit("gate", value={"enabled": True, "profile": "owner"})
+    bus.emit("gate", value={"enabled": True, "profile": "owner", "threshold": 0.40})
     bus.emit("state", value="listening")
     bus.emit("heard", text="Vicktor, what time is it?", woke=True, speaker="owner", score=0.78, status="verified", accepted=True)
     bus.emit("reply", text="Certainly, Master Vishnu. It's 3:05 PM.", persona="vicktor")
     bus.emit("heard", text="Doom, explain how SQL injection works.", woke=True, speaker="owner", score=0.71, status="verified", accepted=True, persona="doom")
     bus.emit("reply", text="Doom shall explain. A web page builds a database query from your words. If the page pastes your words in unchecked, you can smuggle in your own commands.", persona="doom")
-    bus.emit("heard", text="Hello, are you there?", woke=False, speaker=None, score=0.09, status="unknown", accepted=False)
-    bus.emit("note", text="Ignored an unrecognised voice (score 0.09)", level="warn")
+    for i, line in enumerate(["Marshall, you can't just say that.", "Stop with duck.", "It is incredible.", "Vicktor, you there?"]):
+        bus.emit("heard", text=line, woke=i == 3, speaker="owner" if i in (1, 3) else None, score=0.53 if i in (1, 3) else 0.12,
+                 status="verified" if i in (1, 3) else "unknown", accepted=False, reason="standby" if i in (1, 3) else "voice")
+    bus.emit("heard", text="Hello Victor.", woke=True, speaker=None, score=0.37, status="uncertain", accepted=False, reason="voice")
     bus.emit("heard", text="Open Safari and take a screenshot.", woke=True, speaker="owner", score=0.66, status="verified", accepted=True)
     bus.emit("action", kind="open_app", describe="Open Safari", result="Opened Safari.")
     bus.emit("task", value={"status": "running", "text": "Fix the failing tests in vicktor"})

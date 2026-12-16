@@ -1,67 +1,123 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Entry } from "../lib/types";
 
 const hhmm = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const dayLabel = (ts: number) => {
+  const d = new Date(ts), t = new Date();
+  return d.toDateString() === t.toDateString() ? "" : d.toLocaleDateString([], { day: "numeric", month: "short" });
+};
 
-export function Conversation({ entries }: { entries: Entry[] }) {
+type UserEntry = Extract<Entry, { kind: "user" }>;
+type Row = { kind: "entry"; e: Entry } | { kind: "group"; id: number; items: UserEntry[] };
+
+/** Fold runs of ignored lines into one row; with showIgnored they are listed (faded) instead. */
+function toRows(entries: Entry[], showIgnored: boolean): Row[] {
+  const rows: Row[] = [];
+  for (const e of entries) {
+    const ignored = e.kind === "user" && e.ignored;
+    if (!ignored) { rows.push({ kind: "entry", e }); continue; }
+    if (showIgnored) { rows.push({ kind: "entry", e }); continue; }
+    const last = rows[rows.length - 1];
+    if (last && last.kind === "group") last.items.push(e as UserEntry);
+    else rows.push({ kind: "group", id: e.id, items: [e as UserEntry] });
+  }
+  return rows;
+}
+
+function MatchBadge({ score, threshold }: { score: number; threshold?: number }) {
+  if (score <= 0) return null;
+  const th = threshold ?? 0.4;
+  const tone = score >= th ? "good" : score >= th - 0.1 ? "near" : "low";
+  return (
+    <span className={`chip match ${tone}`} title={`Voice match ${score.toFixed(2)}. Accepted at ${th.toFixed(2)} or higher; ${(th - 0.1).toFixed(2)}–${th.toFixed(2)} is borderline.`}>
+      match {score.toFixed(2)}
+    </span>
+  );
+}
+
+const WHY: Record<string, string> = { standby: "waiting for “Hello …”", voice: "not your voice" };
+
+export function Conversation({ entries, threshold, showIgnored }: { entries: Entry[]; threshold?: number; showIgnored: boolean }) {
   const end = useRef<HTMLDivElement>(null);
-  const box = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
+  const [stuck, setStuck] = useState(true);
+  const [open, setOpen] = useState<Record<number, boolean>>({});
+  const rows = useMemo(() => toRows(entries, showIgnored), [entries, showIgnored]);
 
   useEffect(() => {
-    if (stick.current) end.current?.scrollIntoView({ block: "end" });
-  }, [entries]);
+    if (stuck) end.current?.scrollIntoView({ block: "end" });
+  }, [rows, stuck]);
+
+  const renderUser = (e: UserEntry) => (
+    <div key={e.id} className={`msg user${e.ignored ? " ignored" : ""}`}>
+      <div className="meta">
+        {e.typed ? "You" : e.speaker ? "You" : "Unrecognised voice"} · {dayLabel(e.ts)} {hhmm(e.ts)}
+        {e.typed ? <span className="chip">typed</span> : <MatchBadge score={e.score} threshold={threshold} />}
+        {e.ignored && <span className="chip warn">ignored{WHY[e.reason] ? ` — ${WHY[e.reason]}` : ""}</span>}
+      </div>
+      <div className="bubble">{e.text}</div>
+    </div>
+  );
 
   return (
-    <div
-      className="convo"
-      ref={box}
-      role="log"
-      aria-live="polite"
-      aria-label="Conversation"
-      onScroll={(e) => {
-        const el = e.currentTarget;
-        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-      }}
-    >
-      {entries.length === 0 && (
-        <div className="empty">
-          <p>Say <b>“Hello Vicktor”</b> or <b>“Hello Doom”</b> to wake me, <b>“stop”</b> to silence me.</p>
-          <p className="muted">Or type a command below. Everything you say and everything they answer shows up here.</p>
-        </div>
-      )}
-      {entries.map((e) => {
-        if (e.kind === "user")
-          return (
-            <div key={e.id} className={`msg user${e.ignored ? " ignored" : ""}`}>
-              <div className="meta">
-                {e.speaker ? "You" : "Unrecognised voice"} · {hhmm(e.ts)}
-                {e.score > 0 && <span className="chip" title="Voice match score"> match {e.score.toFixed(2)}</span>}
-                {e.ignored && <span className="chip warn">ignored</span>}
-              </div>
-              <div className="bubble">{e.text}</div>
-            </div>
-          );
-        if (e.kind === "assistant")
-          return (
-            <div key={e.id} className={`msg bot ${e.persona}`}>
-              <div className="meta">{e.persona === "doom" ? "Doom" : "Vicktor"} · {hhmm(e.ts)}</div>
-              <div className="bubble">{e.text}</div>
-            </div>
-          );
-        if (e.kind === "action")
-          return (
-            <div key={e.id} className="msg action">
-              <div className="bubble"><span className="tag">ACTION</span> {e.label}{e.text ? ` — ${e.text}` : ""}</div>
-            </div>
-          );
-        return (
-          <div key={e.id} className={`msg note${e.warn ? " warn" : ""}`}>
-            <div className="bubble">{e.text}</div>
+    <div className="convo-wrap">
+      <div
+        className="convo"
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions"
+        aria-label="Conversation"
+        onScroll={(ev) => {
+          const el = ev.currentTarget;
+          setStuck(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
+        }}
+      >
+        {entries.length === 0 && (
+          <div className="empty">
+            <p>Say <b>“Hello Vicktor”</b> or <b>“Hello Doom”</b> to wake me, <b>“stop”</b> to silence me.</p>
+            <p className="muted">Or type a command below. Everything you say and everything they answer shows up here.</p>
           </div>
-        );
-      })}
-      <div ref={end} />
+        )}
+        {rows.map((r) => {
+          if (r.kind === "group") {
+            const first = r.items[0], last = r.items[r.items.length - 1];
+            const isOpen = open[r.id];
+            return (
+              <div key={`g${r.id}`} className="msg group" aria-live="off">
+                <button className="groupbtn" onClick={() => setOpen((o) => ({ ...o, [r.id]: !o[r.id] }))} aria-expanded={!!isOpen}>
+                  {isOpen ? "▾" : "▸"} {r.items.length} ignored {r.items.length === 1 ? "line" : "lines"} · {hhmm(first.ts)}{first.ts !== last.ts ? `–${hhmm(last.ts)}` : ""}
+                </button>
+                {isOpen && r.items.map(renderUser)}
+              </div>
+            );
+          }
+          const e = r.e;
+          if (e.kind === "user") return renderUser(e);
+          if (e.kind === "assistant")
+            return (
+              <div key={e.id} className={`msg bot ${e.persona}`}>
+                <div className="meta">{e.persona === "doom" ? "Doom" : "Vicktor"} · {dayLabel(e.ts)} {hhmm(e.ts)}</div>
+                <div className="bubble">{e.text}</div>
+              </div>
+            );
+          if (e.kind === "action")
+            return (
+              <div key={e.id} className="msg action">
+                <div className="bubble"><span className="tag">ACTION</span> {e.label}{e.text ? ` — ${e.text}` : ""}</div>
+              </div>
+            );
+          return (
+            <div key={e.id} className={`msg note${e.warn ? " warn" : ""}`}>
+              <div className="bubble">{e.text}</div>
+            </div>
+          );
+        })}
+        <div ref={end} />
+      </div>
+      {!stuck && (
+        <button className="jump" onClick={() => { setStuck(true); end.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }}>
+          ↓ Jump to latest
+        </button>
+      )}
     </div>
   );
 }

@@ -9,6 +9,7 @@ from typing import Callable, Optional
 
 from backend.automation.intents import CONFIRM, NO, YES, parse as parse_action
 from .listener import Heard, Listener
+from .noise_filter import RepeatGate, internally_repeated, is_hallucination
 
 GREETING = re.compile(r"^\W*(hello|hallo|hi|hey|okay|ok)\b", re.I)
 # A bare "stop" (not "stop the music", which is a media command): silences everything until you call again.
@@ -45,6 +46,7 @@ class Assistant:
         else:
             self.barge_in = bool(bi)
         self.barge_confirm_s = float(am.config.get("barge_confirm_s", 0.3))
+        self.repeats = RepeatGate(clock=clock)
         self.merge_s = float(am.config.get("merge_window_s", 1.0))
         self._held, self._timer = "", None
         self._gen = 0                    # response generation id: bumping it cancels the in-flight answer
@@ -80,6 +82,10 @@ class Assistant:
     def _emit(self, type: str, **data) -> None:
         if self.bus is not None:
             self.bus.emit(type, **data)
+
+    def _heard(self, h: Heard, accepted: bool, reason: str = "") -> None:
+        self._emit("heard", text=h.text, woke=h.woke, speaker=h.speaker, score=h.speaker_score, status=h.speaker_status,
+                   accepted=accepted, reason=reason, typed=h.typed, persona=h.persona)
 
     def _state(self, value: str) -> None:
         self._emit("state", value=value)
@@ -129,7 +135,7 @@ class Assistant:
         self.handle(h)
 
     def _synthetic(self, text: str) -> Heard:
-        return Heard(text, False, "", 0.0, 0.0, 0.0, self.am.config.get("speaker_profile", "owner"), 1.0, "verified")
+        return Heard(text, False, "", 0.0, 0.0, 0.0, self.am.config.get("speaker_profile", "owner"), 1.0, "verified", typed=True)
 
     # Don't hear ourselves: mute while speaking (unless barge-in is on) plus a short tail.
     def _muted(self) -> bool:
@@ -181,6 +187,9 @@ class Assistant:
     def handle(self, h: Heard) -> None:
         now = self.clock()
         in_conversation = now < self.active_until
+        if (not h.typed and not h.woke and not STRICT_STOP.match(re.sub(r"[^\w\s']", " ", h.text.lower()).strip())
+                and (is_hallucination(h.text) or internally_repeated(h.text) or self.repeats.repeated(h.text))):
+            return                                   # made-up phrase, a loop, or a TV repeating itself: not speech to us
         norm = re.sub(r"[^\w\s']", " ", (h.command if h.woke else h.text).lower()).strip()
         norm = re.sub(r"\s+", " ", norm)
         stop_now = bool(STRICT_STOP.match(norm))
@@ -192,19 +201,15 @@ class Assistant:
                 activating, command = True, h.command           # "Hello Vicktor" / "Hello Doom, ..." calls him
             else:
                 self.log(f"heard (ignored, standing by): {h.text!r}")
-                self._emit("heard", text=h.text, woke=h.woke, speaker=h.speaker, score=h.speaker_score,
-                           status=h.speaker_status, accepted=False, persona=h.persona)
+                self._heard(h, False, "standby")
                 return
         elif h.woke:
             command = h.command
         else:
             self.log(f"heard (ignored): {h.text!r}")
-            self._emit("heard", text=h.text, woke=h.woke, speaker=h.speaker, score=h.speaker_score,
-                       status=h.speaker_status, accepted=False, persona=h.persona)
+            self._heard(h, False, "standby")
             return
-        self._emit("heard", text=h.text, woke=h.woke, speaker=h.speaker, score=h.speaker_score, status=h.speaker_status,
-                   accepted=True, persona=h.persona)
-        if self.gated and h.speaker is None and h.speaker_status == "uncertain" and now - self._last_verified < 20:
+        if self.gated and h.speaker is None and h.speaker_status == "uncertain" and (activating or now - self._last_verified < 20):
             h.speaker = self.am.config.get("speaker_profile", "owner")   # mid-conversation, borderline score: still you
         if h.speaker:
             self._last_verified = now
@@ -212,13 +217,14 @@ class Assistant:
             # Unknown / uncertain voice: ignore, except the harmless 'stop' (also for clips too short to verify).
             if not (stop_now and h.speaker_status in ("too_short", "uncertain")):
                 self.log(f"voice not recognised ({h.speaker_status}, score {h.speaker_score}); ignoring: {h.text!r}")
-                self._emit("note", text=f"Ignored an unrecognised voice (score {h.speaker_score})", level="warn")
+                self._heard(h, False, "voice")
                 if self.audit:
                     self.audit.write("denied", status=h.speaker_status, score=h.speaker_score, heard=h.text)
-                if h.woke and h.speaker_status == "unknown" and now - self._last_denied > 30:
+                if h.woke and h.speaker_status == "unknown" and not self.strict and now - self._last_denied > 30:
                     self._last_denied = now
                     self._speak(self.responder.phrase("denied", "I don't recognise that voice."))
                 return
+        self._heard(h, True)
         if h.woke and h.persona and h.persona != self.persona_key:
             self.set_persona(h.persona)          # "Doom, ..." / "Vicktor, ..." picks the voice
         sw = SWITCH.match(re.sub(r"[^\w\s']", " ", command.lower()).strip())

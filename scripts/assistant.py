@@ -68,7 +68,8 @@ def main():
         bus.emit("devices", value={"mic": am.input_device().name, "speaker": am.output_device().name,
                                    "brain": resp.brain_name if resp.uses_claude else "Local rules only",
                                    "duplex": asst.barge_in})
-        bus.emit("gate", value={"enabled": verifier is not None, "profile": prof.name if prof else None})
+        bus.emit("gate", value={"enabled": verifier is not None, "profile": prof.name if prof else None,
+                                "threshold": float(am.config.get("speaker_threshold", 0.45))})
         bus.emit("persona", value=start)
         bus.emit("state", value="listening" if asst.active_until > asst.clock() else "standby")
         serve(create_app(bus, asst, token), a.ui_port)
