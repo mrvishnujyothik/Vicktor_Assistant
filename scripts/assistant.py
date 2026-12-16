@@ -33,9 +33,9 @@ def main():
     start = am.config.get("default_persona", "vicktor")
     resp = Responder(am.config.get("claude_model", "claude-haiku-5-5"), persona=start,
                      persona_models={"doom": am.config["doom_model"]} if am.config.get("doom_model") else None,
-                     address_as=am.config.get("address_as"))
+                     address_as=am.config.get("address_as"), brain=am.config.get("brain", "auto"))
     print(f"Mic: {am.input_device().name} | Speaker: {am.output_device().name} | "
-          f"Brain: {'Claude' if resp.uses_claude else 'local rules (set ANTHROPIC_API_KEY in .env for Claude)'}")
+          f"Brain: {resp.brain_name if resp.uses_claude else 'local rules only (log in to Claude Code or set ANTHROPIC_API_KEY)'}")
     root = Path(__file__).resolve().parents[1]
     mac = MacController(projects={"vicktor": str(root), **(am.config.get("projects") or {})})
     speaker = Speaker(am)

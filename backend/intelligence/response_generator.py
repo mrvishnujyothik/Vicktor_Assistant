@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import re
+import shutil
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
@@ -25,16 +26,20 @@ def load_env(path: Optional[Path] = None) -> None:
 class Responder:
     def __init__(self, model: str = "claude-haiku-5-5", client=None, now: Callable = dt.datetime.now,
                  persona: Optional[str] = None, persona_models: Optional[Dict[str, str]] = None,
-                 address_as: Optional[str] = None):
+                 address_as: Optional[str] = None, brain: str = "auto"):
         self.model, self.now = model, now
         self.persona_models = persona_models or {}
         self.address_as = address_as
         self.persona: Optional[Persona] = PERSONAS.get(persona or "")
         self.history: List[dict] = []  # shared across personas so follow-ups survive a switch
         self.client = client
-        if self.client is None and os.environ.get("ANTHROPIC_API_KEY"):
+        self.brain_name = "injected" if client is not None else "none"
+        if self.client is None and brain in ("auto", "cli") and shutil.which("claude"):
+            from .claude_cli import ClaudeCodeClient      # uses your Claude subscription, no API credits
+            self.client, self.brain_name = ClaudeCodeClient(), "Claude subscription (Claude Code CLI)"
+        if self.client is None and brain in ("auto", "api") and os.environ.get("ANTHROPIC_API_KEY"):
             import anthropic
-            self.client = anthropic.Anthropic()
+            self.client, self.brain_name = anthropic.Anthropic(), "Anthropic API"
 
     @property
     def uses_claude(self) -> bool:
