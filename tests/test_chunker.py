@@ -39,6 +39,18 @@ def test_later_pieces_stay_whole_sentences():
     assert "Yes." not in [p for p, _ in out]                          # 'Yes.' alone would be merged into the next piece
 
 
+def test_short_address_after_comma_is_not_split_off():
+    text = "Attackers smuggle commands through careless input fields, Master Vishnu. Validate everything you accept."
+    out = feed(text)
+    assert out[0][0] == "Attackers smuggle commands through careless input fields, Master Vishnu."
+    assert out[1][0] == "Validate everything you accept."
+
+
+def test_clause_cut_still_happens_when_more_than_three_words_follow():
+    out = feed("Attackers smuggle commands through careless input fields, which then run with full privileges. Done.")
+    assert out[0][0] == "Attackers smuggle commands through careless input fields,"
+
+
 def test_nothing_is_lost_or_reordered():
     text = "Right away. This is a longer second sentence, with a comma, and more words after it to be sure. Done!"
     assert " ".join(p for p, _ in feed(text)).replace("  ", " ") == text

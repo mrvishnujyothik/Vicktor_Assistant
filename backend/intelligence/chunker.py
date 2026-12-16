@@ -12,8 +12,17 @@ CLAUSE = re.compile(r"[,;:—–]\s+|\s-\s")
 FIRST_MIN = 5            # chars: "Sure." / "Good day." can be spoken at once
 LATER_MIN = 25           # chars: don't speak "Yes." / "Well." as separate pieces later on
 FIRST_CLAUSE_AT = 18     # no sentence end yet, but a clause break after this many chars: speak up to it
-FIRST_FORCE_AT = 100     # nothing at all by here: cut at a word boundary
+MAX_ADDRESS_WORDS = 3    # a comma before this few words ending the sentence ("..., Master Vishnu.") is not a cut point
+FIRST_FORCE_AT = 100    # nothing at all by here: cut at a word boundary
 LATER_FORCE_AT = 220     # a monster sentence: cut at a clause so the voice is not starved
+
+
+def _is_short_address(rest: str) -> bool:
+    """True if what follows a comma is only a short name/address (<= 3 words) that ends the sentence,
+    or may still turn out to be one because the sentence has not ended yet."""
+    end = SENT_END.search(rest)
+    tail = rest[:end.start()] if end else rest
+    return len(tail.split()) <= MAX_ADDRESS_WORDS
 
 
 def take(buf: str, first: bool) -> Optional[Tuple[str, str]]:
@@ -26,6 +35,8 @@ def take(buf: str, first: bool) -> Optional[Tuple[str, str]]:
     limit = FIRST_CLAUSE_AT if first else LATER_FORCE_AT // 2
     for c in CLAUSE.finditer(buf):
         if c.end() >= limit and (m is None or c.end() < m.end()):
+            if _is_short_address(buf[c.end():]):
+                continue
             return buf[:c.end()].strip(), buf[c.end():]
     if len(buf) >= (FIRST_FORCE_AT if first else LATER_FORCE_AT):
         cut = buf.rfind(" ", 0, FIRST_FORCE_AT if first else LATER_FORCE_AT)
