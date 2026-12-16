@@ -21,14 +21,19 @@ class Heard:
     score: float
     stt_seconds: float
     latency_after_speech: float  # end-of-speech detected -> transcript ready
+    speaker: Optional[str] = None      # verified profile name
+    speaker_score: float = 0.0
+    speaker_status: str = "unchecked"  # verified | uncertain | unknown | too_short | unchecked
 
 
 class Listener:
     def __init__(self, am: AudioManager, stt, vad, on_heard: Callable[[Heard], None],
                  match: Callable, muted: Optional[Callable[[], bool]] = None,
-                 on_speech_start: Optional[Callable[[], None]] = None):
+                 on_speech_start: Optional[Callable[[], None]] = None,
+                 verify: Optional[Callable] = None):
         self.am, self.stt, self.on_heard, self.match = am, stt, on_heard, match
         self.seg = Segmenter(vad)
+        self.verify = verify
         self.on_speech_start = on_speech_start or (lambda: None)
         self.muted = muted or (lambda: False)  # lets later phases mute while TTS plays
         self._q: "queue.Queue[np.ndarray]" = queue.Queue(maxsize=200)
@@ -41,8 +46,12 @@ class Listener:
         if not tr.text.strip(" ."):
             return  # VAD false-trigger on noise: nothing was said
         m = self.match(tr.text)
-        self.on_heard(Heard(tr.text, m is not None, m[0] if m else "", m[1] if m else 0.0,
-                            tr.seconds, time.time() - t0))
+        h = Heard(tr.text, m is not None, m[0] if m else "", m[1] if m else 0.0,
+                  tr.seconds, time.time() - t0)
+        if self.verify is not None:
+            v = self.verify(audio)
+            h.speaker, h.speaker_score, h.speaker_status = v.speaker, round(v.score, 2), v.status
+        self.on_heard(h)
 
     def stop(self) -> None:
         self._stop = True

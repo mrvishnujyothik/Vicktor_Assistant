@@ -11,7 +11,11 @@ USB mics and speakerphones, Bluetooth headsets, and monitor (HDMI/DisplayPort) s
 - **Phase 3 — speech output & conversation: implemented** (offline macOS TTS on the selected output
   device, sentence-streamed and interruptible; local instant answers; Claude for open questions when
   `ANTHROPIC_API_KEY` is set in `.env`; follow-up window; stop/cancel; optional barge-in).
-- Phases 4–11 (wake word, STT, TTS, speaker ID, mood, Claude Code, Mac automation, memory,
+- **Phase 4 — speaker enrollment & verification: implemented** (SpeechBrain ECAPA embeddings, cosine
+  scoring with an "uncertain" band, encrypted profile in `data/` with the key in the macOS Keychain,
+  voice gate in the assistant, delete/re-enroll). Voice match is for personalization only — sensitive
+  actions will need extra confirmation in later phases.
+- Phases 5–11 (wake word, STT, TTS, speaker ID, mood, Claude Code, Mac automation, memory,
   agents, dashboard, security hardening): not started.
 
 ## Setup
@@ -33,6 +37,11 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```bash
 cp .env.example .env   # optional: add ANTHROPIC_API_KEY for open-ended answers
 .venv/bin/python scripts/assistant.py   # "Vicktor, what time is it?" ... follow-ups need no wake word for 8 s
+```
+```bash
+.venv/bin/python scripts/enroll.py            # record 6 phrases; saves encrypted embeddings only (no audio)
+.venv/bin/python scripts/enroll.py --status   # / --delete
+.venv/bin/python scripts/assistant.py         # voice gate turns on automatically once enrolled
 ```
 Wake word note: "Vicktor" has no pretrained openWakeWord model, so Phase 2 detects it by VAD -> Whisper ->
 fuzzy match (~0.3 s STT on M4). A dedicated trained model can replace this later.

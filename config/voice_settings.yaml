@@ -21,3 +21,8 @@ barge_in: false              # true = speaking stops when you talk over it (best
                              # cancellation, e.g. a speakerphone; on plain speakers it can self-trigger)
 follow_up_window_s: 8        # after a reply, no wake word needed for this long
 claude_model: claude-haiku-5-5   # used only when ANTHROPIC_API_KEY is set
+
+# --- Phase 4: speaker verification ---
+speaker_profile: "owner"
+speaker_threshold: 0.45      # cosine score to accept; 0.35-0.45 = "uncertain" (ignored)
+speaker_gate: true           # if a profile exists, only that voice can command Vicktor

@@ -14,7 +14,8 @@ SLEEP_WORDS = re.compile(r"\b(that'?s all|goodbye|good bye|go to sleep)\b")
 
 class Assistant:
     def __init__(self, am, stt, vad, speaker, responder, match: Callable,
-                 clock: Callable[[], float] = time.monotonic, log: Callable = print):
+                 clock: Callable[[], float] = time.monotonic, log: Callable = print,
+                 verifier=None):
         self.am, self.speaker, self.responder, self.match = am, speaker, responder, match
         self.clock, self.log = clock, log
         self.follow_window = float(am.config.get("follow_up_window_s", 8))
@@ -22,7 +23,9 @@ class Assistant:
         self.active_until = 0.0
         self._resume_at = 0.0
         self.listener = Listener(am, stt, vad, self.handle, match, muted=self._muted,
-                                 on_speech_start=self._speech_started)
+                                 on_speech_start=self._speech_started,
+                                 verify=verifier.verify if verifier else None)
+        self.gated = verifier is not None
 
     # Don't hear ourselves: mute while speaking (unless barge-in is on) plus a short tail.
     def _muted(self) -> bool:
@@ -46,7 +49,12 @@ class Assistant:
         else:
             self.log(f"heard (ignored): {h.text!r}")
             return
-        self.log(f"you: {command or '(wake word only)'}")
+        if self.gated and h.speaker is None:
+            # Unknown / uncertain voice: ignore, except the harmless 'stop' (also for clips too short to verify).
+            if not (STOP_WORDS.match(command.strip().lower()) and h.speaker_status in ("too_short", "uncertain")):
+                self.log(f"voice not recognised ({h.speaker_status}, score {h.speaker_score}); ignoring: {h.text!r}")
+                return
+        self.log(f"you ({h.speaker or 'unverified'}): {command or '(wake word only)'}")
         if STOP_WORDS.match(command.strip().lower()):
             self.speaker.stop()
             self.active_until = 0.0

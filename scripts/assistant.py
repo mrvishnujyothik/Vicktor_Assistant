@@ -8,6 +8,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend.intelligence.response_generator import Responder, load_env  # noqa: E402
 from backend.voice.assistant import Assistant  # noqa: E402
 from backend.voice.audio_manager import AudioManager  # noqa: E402
+from backend.security.secrets_manager import get_fernet  # noqa: E402
+from backend.voice.speaker_identity import ProfileStore, SpeakerEncoder, SpeakerVerifier  # noqa: E402
 from backend.voice.speech_to_text import WhisperSTT  # noqa: E402
 from backend.voice.text_to_speech import Speaker  # noqa: E402
 from backend.voice.vad import SileroVAD  # noqa: E402
@@ -18,6 +20,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--model", default="base.en", help="Whisper model")
     p.add_argument("--barge-in", action="store_true", help="let speech interrupt Vicktor")
+    p.add_argument("--no-voice-gate", action="store_true", help="skip speaker verification")
     a = p.parse_args()
     load_env()
     am = AudioManager()
@@ -26,7 +29,14 @@ def main():
     resp = Responder(am.config.get("claude_model", "claude-haiku-5-5"))
     print(f"Mic: {am.input_device().name} | Speaker: {am.output_device().name} | "
           f"Brain: {'Claude' if resp.uses_claude else 'local rules (set ANTHROPIC_API_KEY in .env for Claude)'}")
-    asst = Assistant(am, WhisperSTT(a.model), SileroVAD(), Speaker(am), resp, match_wake_word)
+    verifier = None
+    prof = ProfileStore(get_fernet()).load(am.config.get("speaker_profile", "owner"))
+    if prof and am.config.get("speaker_gate", True) and not a.no_voice_gate:
+        verifier = SpeakerVerifier(SpeakerEncoder(), [prof], float(am.config.get("speaker_threshold", 0.45)))
+        print(f"Voice gate ON: only '{prof.name}' can command Vicktor.")
+    else:
+        print("Voice gate OFF (no enrolled profile - run scripts/enroll.py).")
+    asst = Assistant(am, WhisperSTT(a.model), SileroVAD(), Speaker(am), resp, match_wake_word, verifier=verifier)
     asst.speaker.say("Vicktor is ready.")
     print("Ready. Say: 'Vicktor, what time is it?'")
     try:
