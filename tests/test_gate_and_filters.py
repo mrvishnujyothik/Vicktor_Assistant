@@ -88,5 +88,20 @@ def test_whisper_doubtful_segments_are_dropped():
         def __init__(self, t, ns, lp): self.text, self.no_speech_prob, self.avg_logprob = t, ns, lp
     class M:
         def transcribe(self, *a, **k): return iter([Seg(" Thank you.", 0.9, -1.0), Seg(" open Safari", 0.05, -0.3), Seg(" garbled", 0.1, -2.0)]), type("I", (), {"language": "en"})()
-    w = WhisperSTT.__new__(WhisperSTT); w.language, w.model = "en", M()
-    assert w._transcribe(np.zeros(16000, np.float32)).text == "open Safari"
+    w = WhisperSTT.__new__(WhisperSTT); w.language, w.model, w.big, w.retry_below = "en", M(), None, 0.72
+    tr = w.transcribe(np.zeros(16000, np.float32))
+    assert tr.text == "open Safari" and 0.7 < tr.confidence < 0.8
+
+
+def test_unsure_clip_gets_a_second_opinion_from_the_bigger_model():
+    class Seg:
+        def __init__(self, t, lp): self.text, self.no_speech_prob, self.avg_logprob = t, 0.01, lp
+    class Fast:
+        def transcribe(self, *a, **k): return iter([Seg(" open the pee", -1.0)]), type("I", (), {"language": "en"})()
+    class Big:
+        def transcribe(self, *a, **k): return iter([Seg(" open the VAPT notes", -0.1)]), type("I", (), {"language": "en"})()
+    w = WhisperSTT.__new__(WhisperSTT); w.language, w.model, w.big, w.retry_below = "en", Fast(), Big(), 0.72
+    tr = w.transcribe(np.ones(16000, np.float32) * 0.1)
+    assert tr.text == "open the VAPT notes" and tr.second_opinion and tr.confidence > 0.8
+    w.big = None                                                                      # bigger model not loaded: fast answer stands
+    assert w.transcribe(np.ones(16000, np.float32) * 0.1).text == "open the pee"

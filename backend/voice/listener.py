@@ -28,6 +28,7 @@ class Heard:
     speaker_status: str = "unchecked"  # verified | uncertain | unknown | too_short | unchecked
     typed: bool = False                # typed in the dashboard, not spoken
     persona: Optional[str] = None      # which wake name was used (match fn may return a 3rd item)
+    stt_conf: float = 1.0              # how sure the recogniser was of the words (typed text is always 1.0)
 
 
 class Listener:
@@ -56,7 +57,8 @@ class Listener:
             return  # VAD false-trigger on noise: nothing was said
         m = self.match(tr.text)
         h = Heard(tr.text, m is not None, m[0] if m else "", m[1] if m else 0.0,
-                  tr.seconds, time.time() - t0, persona=m[2] if m and len(m) > 2 else None)
+                  tr.seconds, time.time() - t0, persona=m[2] if m and len(m) > 2 else None,
+                  stt_conf=getattr(tr, "confidence", 1.0))
         if self.verify is not None:
             v = self.verify(audio)
             h.speaker, h.speaker_score, h.speaker_status = v.speaker, round(v.score, 2), v.status

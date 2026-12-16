@@ -29,12 +29,14 @@ class MacController:
     def __init__(self, approved_dirs: Optional[List[Path]] = None, projects: Optional[Dict[str, str]] = None,
                  run: Callable = subprocess.run, apps: Optional[List[str]] = None,
                  on_stop: Optional[Callable[[], None]] = None, now: Callable = dt.datetime.now,
-                 agent=None, notify: Optional[Callable[[str], None]] = None):
+                 agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, training=None,
+                 exchange: Optional[Callable[[], list]] = None):
         self.approved = [Path(p).expanduser().resolve() for p in (approved_dirs or
                          [HOME / "Documents", HOME / "Desktop", HOME / "Downloads", HOME / "Pictures"])]
         self.projects = {k.lower(): Path(v).expanduser() for k, v in (projects or {}).items()}
         self._run, self._apps, self.on_stop, self.now = run, apps, on_stop, now
         self.agent, self.notify = agent, notify
+        self.improver, self.training, self.exchange = improver, training, exchange or (lambda: [])
 
     # -- helpers -----------------------------------------------------------
     def installed_apps(self) -> List[str]:
@@ -268,9 +270,61 @@ class MacController:
         self._osa(f'tell application "System Events" to keystroke "{esc}"')
         return f"Typed into {front or 'the front app'}."
 
+    # -- teaching and self-improvement --------------------------------------------------------------
+    def do_learn(self, text: str) -> str:
+        if self.training is None:
+            return "Learning isn't set up."
+        why = self.training.add_lesson(text)
+        return why or "Learned. I'll follow that from now on."
+
+    def do_lessons(self) -> str:
+        rows = self.training.lessons() if self.training else []
+        if not rows:
+            return "You haven't taught me anything yet. Say 'learn that' followed by what you want."
+        last = "; ".join(r["text"] for r in rows[-3:])
+        return f"I've learned {len(rows)} thing{'s' if len(rows) != 1 else ''}. The latest: {last}."
+
+    def do_forget(self, which=None) -> str:
+        n = self.training.forget(which) if self.training else 0
+        return f"Forgotten: {n} lesson{'s' if n != 1 else ''}." if n else "There was nothing to forget."
+
+    def do_feedback(self, note: str) -> str:
+        if self.training is None:
+            return ""
+        self.training.add_feedback(note, self.exchange())
+        n = len(self.training.pending_feedback())
+        return f"Noted. That's {n} thing{'s' if n != 1 else ''} I'll work on when I improve myself."
+
+    def do_self_improve(self, request: str = "") -> str:
+        if self.improver is None:
+            return "Self-improvement isn't set up."
+        brief = request.strip()
+        from_feedback = not brief
+        if from_feedback:
+            brief = (self.training.improvement_request() if self.training else None) or ""
+            if not brief:
+                return "You haven't told me anything to improve yet. Say what's wrong, or say 'improve yourself' followed by what you want."
+        done = self.notify or (lambda msg: None)
+
+        def finished(msg: str) -> None:
+            if from_feedback and self.training and ("committed" in msg or "nothing that needed" in msg):
+                self.training.mark_handled()
+            done(msg)
+        if not self.improver.start(brief, finished):
+            return "I'm still working on the previous improvement."
+        return "On it. I'll work in a separate copy, run every test, and only apply it if they all pass."
+
+    def do_approve_improvement(self) -> str:
+        return self.improver.approve().message if self.improver else "Self-improvement isn't set up."
+
+    def do_undo_improvement(self) -> str:
+        return self.improver.undo_last().message if self.improver else "Self-improvement isn't set up."
+
     def do_emergency_stop(self) -> str:
         if self.agent is not None:
             self.agent.cancel()
+        if self.improver is not None:
+            self.improver.cancel()
         if self.on_stop:
             self.on_stop()
         return ""

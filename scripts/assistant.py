@@ -3,6 +3,8 @@
 import argparse
 import subprocess
 import sys
+import threading
+import time
 import webbrowser
 from pathlib import Path
 
@@ -12,6 +14,8 @@ from backend.util import safe_subprocess  # noqa: E402
 safe_subprocess.install()      # no fork(): avoids the libomp/PyTorch atfork crash on macOS
 from backend.intelligence.response_generator import Responder, load_env  # noqa: E402
 from backend.automation.agent_runner import AgentRunner  # noqa: E402
+from backend.automation.self_improver import SelfImprover  # noqa: E402
+from backend.intelligence.training import TrainingStore  # noqa: E402
 from backend.automation.mac_controller import MacController  # noqa: E402
 from backend.security.audit_logger import AuditLog  # noqa: E402
 from backend.voice.assistant import Assistant  # noqa: E402
@@ -26,6 +30,25 @@ from backend.api.events import EventBus  # noqa: E402
 from backend.api.token import load_or_create  # noqa: E402
 from backend.api.server import create_app, serve, start_system_monitor  # noqa: E402
 from backend.voice.wake_word import match_persona  # noqa: E402
+
+
+def auto_improve_loop(asst, mac, training, cfg) -> None:
+    """Gradual self-improvement: when you have reported enough problems, and you have been quiet for a while, the
+    agent works on them by itself (in a separate branch, tests must pass, risky files wait for your approval)."""
+    need = int(cfg.get("auto_improve_min_feedback", 3))
+    every = float(cfg.get("auto_improve_every_h", 24)) * 3600
+    idle = float(cfg.get("auto_improve_idle_min", 10)) * 60
+    while True:
+        time.sleep(300)
+        try:
+            quiet = asst.clock() > asst.active_until + idle and not asst._inflight
+            if (quiet and len(training.pending_feedback()) >= need and time.time() - training.last_auto_run() > every
+                    and not mac.improver.busy):
+                training.note_auto_run()
+                asst.log("[auto-improve] working on the problems you reported")
+                mac.do_self_improve("")
+        except Exception:
+            pass
 
 
 def main():
@@ -43,15 +66,17 @@ def main():
     if a.barge_in:
         am.config["barge_in"] = True
     start = am.config.get("default_persona", "vicktor")
+    training = TrainingStore()
     resp = Responder(am.config.get("claude_model", "claude-haiku-5-5"), persona=start,
                      persona_models={"doom": am.config["doom_model"]} if am.config.get("doom_model") else None,
                      address_as=am.config.get("address_as"), brain=am.config.get("brain", "auto"),
-                     persistent=bool(am.config.get("claude_persistent", True)))
+                     persistent=bool(am.config.get("claude_persistent", True)), training=training)
     resp.warm()                            # start a warm Claude process per voice while the models load
     print(f"Mic: {am.input_device().name} | Speaker: {am.output_device().name} | "
           f"Brain: {resp.brain_name if resp.uses_claude else 'local rules only (log in to Claude Code or set ANTHROPIC_API_KEY)'}")
     root = Path(__file__).resolve().parents[1]
-    mac = MacController(projects={"vicktor": str(root), **(am.config.get("projects") or {})}, agent=AgentRunner())
+    mac = MacController(projects={"vicktor": str(root), **(am.config.get("projects") or {})}, agent=AgentRunner(),
+                        improver=SelfImprover(), training=training, exchange=lambda: resp.history[-2:])
     speaker = Speaker(am)
     speaker.set_persona(PERSONAS[start])
     speaker.warm(PERSONAS.values())        # pre-load both voices: switching Vicktor <-> Doom is instant
@@ -93,6 +118,9 @@ def main():
     else:
         print("Ready. 'Vicktor, ...' = Jarvis-style voice | 'Doom, ...' = enhanced assistant, Doom voice")
     try:
+        if am.config.get("auto_improve", True) and not a.no_automation:
+            threading.Thread(target=auto_improve_loop, args=(asst, mac, training, am.config), daemon=True,
+                             name="auto-improve").start()
         asst.run()
     except KeyboardInterrupt:
         asst.stop()

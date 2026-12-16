@@ -47,6 +47,8 @@ class Assistant:
             self.barge_in = bool(bi)
         self.barge_confirm_s = float(am.config.get("barge_confirm_s", 0.3))
         self.repeats = RepeatGate(clock=clock)
+        self._doubt = False
+        self.unsure_below = float(am.config.get("unsure_below", 0.55))   # recogniser confidence under this -> ask, don't guess
         self.merge_s = float(am.config.get("merge_window_s", 1.0))
         self._held, self._timer = "", None
         self._gen = 0                    # response generation id: bumping it cancels the in-flight answer
@@ -309,6 +311,7 @@ class Assistant:
 
     def _respond_or_hold(self, command: str, h) -> None:
         full = (self._held + " " + command).strip() if (self._held and not h.woke) else command
+        self._doubt = (self._doubt and bool(self._held) and not h.woke) or (not h.typed and getattr(h, "stt_conf", 1.0) < self.unsure_below)
         self._cancel_held()
         # judge completeness from the *transcript as spoken* (Whisper adds . ? ! when a sentence is finished);
         # the wake-word matcher strips punctuation from `command`.
@@ -319,14 +322,14 @@ class Assistant:
             self._timer.daemon = True
             self._timer.start()
             return
-        self._respond(full)
+        self._respond(full, self._doubt)
 
     def _flush_held(self) -> None:
         text, self._held, self._timer = self._held, "", None
         if text:
-            self._respond(text)
+            self._respond(text, self._doubt)
 
-    def _respond(self, command: str) -> None:
+    def _respond(self, command: str, unsure: bool = False) -> None:
         """Answer without blocking the ears: sentences are spoken as they arrive, a short filler covers slow
         thinking, and a newer utterance (or you talking over it) cancels this answer."""
         if self._inflight:                                     # a newer request replaces the one still being thought about
@@ -342,6 +345,8 @@ class Assistant:
             self._emit("reply", text=answer, persona=self.persona_key)
             self._speak(answer)
             return
+        if unsure and hasattr(self.responder, "unsure_next"):
+            self.responder.unsure_next = True                   # Claude is told to ask 'Did you mean…?' rather than guess
         stream = (self.responder.reply_stream(command) if hasattr(self.responder, "reply_stream")
                   else iter([self.responder.reply(command)]))
         q: "queue.Queue" = queue.Queue()
@@ -398,8 +403,10 @@ class Assistant:
     def _run(self, act, h) -> None:
         result = self.automation.execute(act)
         self._emit("action", kind=act.kind, describe=act.describe, result=result)
-        if act.kind == "agent_task" and result.startswith("On it"):
-            self._emit("task", value={"status": "running", "text": act.params.get("task", "")})
+        if act.kind in ("agent_task", "self_improve") and result.startswith("On it"):
+            self._emit("task", value={"status": "running", "text": act.params.get("task") or act.params.get("request") or "improving myself"})
+        if act.kind in ("learn", "forget") and hasattr(self.responder, "warm"):
+            threading.Thread(target=self.responder.warm, daemon=True).start()      # new lessons = new instructions: re-prime
         self.log(f"action: {act.kind} {act.params} -> {result}")
         if self.audit:
             self.audit.write("action", kind=act.kind, params=act.params, risk=act.risk,

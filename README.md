@@ -71,6 +71,20 @@ Devices: by default Vicktor follows whatever macOS has selected. Pin devices in
 `["AirPods", "EMEET"]`). `listen.py --input "AirPods Pro"` overrides for one run. The listener re-opens
 the mic automatically when you connect/disconnect a device or change the default input.
 
+## Teaching it, and letting it improve itself
+- **Teach by voice (or type it in the console):** "learn that I prefer short answers with Python examples", "from now on explain
+  things step by step". Lessons apply to both voices immediately. "What have you learned?", "forget lesson 2",
+  "forget everything you've learned". Lessons can shape how he talks, never loosen safety rules. Files: `data/training/`.
+- **Report problems:** say "that was wrong", "too slow", "you misunderstood me". Each is saved with the exchange it was about.
+- **Improve on request:** "improve yourself so you answer faster" (or `scripts/self_improve.py "..."`). Claude Code works in a
+  separate git worktree, the whole test suite must pass (and may not shrink), the change must be small and delete nothing, then
+  it is committed and merged into your branch. Nothing is ever pushed. Changes to safety-critical files (permissions, voice ID,
+  API access, dependencies) wait on a branch until you say "approve the improvement". "Undo the last improvement" reverts it.
+- **Gradual, by itself:** once 3 reported problems are waiting and you've been quiet for 10 minutes, it runs the same
+  process on them, at most once a day (`auto_improve` in the config). Takes effect when the assistant restarts.
+- **Understanding:** a doubtful transcript gets a second opinion from a bigger Whisper model, and if it is still unsure
+  Claude is told to ask "Did you mean…?" instead of guessing.
+
 ## Response speed
 `scripts/convo_bench.py` replays a scripted 12-turn conversation (both voices, a switch, a long run-on question) through
 the real pipeline and prints where the time goes per turn. Measured on this Mac: from the end of your speech to the first

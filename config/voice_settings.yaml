@@ -49,3 +49,10 @@ speaker_gate: true           # if a profile exists, only that voice can command 
 
 # --- Phase 7: Mac control (voice -> allowlisted actions only; risky ones need a spoken yes) ---
 projects: {}                 # extra Claude Code projects, e.g. {api: ~/code/api}; this repo is always approved
+
+# --- understanding & learning ---
+unsure_below: 0.55            # recogniser confidence under this: Claude is told to ask "Did you mean…?" instead of guessing
+auto_improve: true            # gradual self-improvement from the problems you report (tests must pass; risky files need your approval)
+auto_improve_min_feedback: 3  # act once this many problems are waiting...
+auto_improve_every_h: 24      # ...at most this often...
+auto_improve_idle_min: 10     # ...and only after you have been quiet this long

@@ -1,6 +1,8 @@
 """Local transcription with faster-whisper (CTranslate2, int8 on CPU)."""
 from __future__ import annotations
 
+import math
+import threading
 import time
 from dataclasses import dataclass
 
@@ -26,25 +28,50 @@ class Transcript:
     text: str
     language: str
     seconds: float  # processing time
+    confidence: float = 1.0   # 0-1, how sure the recogniser is (mean per-segment probability)
+    second_opinion: bool = False   # the bigger model re-checked a doubtful clip
 
 
 class WhisperSTT:
-    def __init__(self, model: str = "base.en", language: str = "en"):
+    """Fast model first; when it is unsure, a bigger model gets a second look. That keeps clear speech at ~0.3 s and
+    spends the extra ~0.7 s only on the clips that would otherwise be misunderstood (noisy, distant, accented)."""
+
+    def __init__(self, model: str = "base.en", language: str = "en", second: str = "small.en", retry_below: float = 0.72):
         from faster_whisper import WhisperModel
-        self.language = language
+        self.language, self.retry_below, self.second_name = language, retry_below, second
         self.model = WhisperModel(model, device="cpu", compute_type="int8")
+        self.big = None
+        if second and second != model:
+            threading.Thread(target=self._load_big, args=(second,), daemon=True, name="stt-second").start()
+
+    def _load_big(self, name: str) -> None:
+        try:
+            from faster_whisper import WhisperModel
+            m = WhisperModel(name, device="cpu", compute_type="int8")
+            with ML_LOCK:
+                self.big = m
+        except Exception:
+            self.big = None                                   # offline / no download: the fast model alone is fine
 
     def transcribe(self, audio: np.ndarray) -> Transcript:
         with ML_LOCK:
-            return self._transcribe(audio)
+            t0 = time.time()
+            audio = normalize_peak(audio.astype(np.float32))
+            tr = self._run(self.model, audio)
+            if tr.text.strip(" .") and tr.confidence < self.retry_below and self.big is not None and len(audio) / 16000 < 30:
+                tr2 = self._run(self.big, audio)
+                if tr2.text.strip(" .") and tr2.confidence >= tr.confidence - 0.02:
+                    tr = Transcript(tr2.text, tr2.language, 0.0, tr2.confidence, True)
+            tr.seconds = time.time() - t0
+            return tr
 
-    def _transcribe(self, audio: np.ndarray) -> Transcript:
+    def _run(self, model, audio: np.ndarray) -> Transcript:
         t0 = time.time()
-        segs, info = self.model.transcribe(
-            normalize_peak(audio.astype(np.float32)), language=self.language, beam_size=3,
-            vad_filter=False, condition_on_previous_text=False,
+        segs, info = model.transcribe(
+            audio, language=self.language, beam_size=3, vad_filter=False, condition_on_previous_text=False,
             initial_prompt=VOCAB)  # biases spelling of names and commands
         # Whisper reports how likely a segment is non-speech / how unsure it is: drop the ones it doubts
         kept = [x for x in segs if not (x.no_speech_prob > 0.6 and x.avg_logprob < -0.7) and x.avg_logprob > -1.5]
         text = " ".join(x.text.strip() for x in kept).strip()
-        return Transcript(text, info.language, time.time() - t0)
+        conf = (sum(math.exp(x.avg_logprob) for x in kept) / len(kept)) if kept else 0.0
+        return Transcript(text, info.language, time.time() - t0, round(conf, 3))

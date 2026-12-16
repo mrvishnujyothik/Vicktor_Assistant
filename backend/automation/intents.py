@@ -45,6 +45,30 @@ def parse(text: str) -> Optional[Action]:
         return Action("emergency_stop", SAFE, describe="stopping everything")
     if re.search(r"\b(take|capture|grab) (a |the )?screenshot\b|\bscreenshot\b", t):
         return Action("screenshot", SAFE, describe="taking a screenshot")
+    # -- teaching and self-improvement ------------------------------------------------------------
+    m = re.match(r"^(?:please )?(?:learn|remember) that (.+)$|^(?:from now on|next time|going forward)[, ]+(.+)$", t)
+    if m:
+        what = m.group(1) or m.group(2)
+        return Action("learn", SAFE, {"text": what}, "learning that")
+    if re.match(r"^(?:what (?:have you|did you) learn(?:ed|t)?|what do you remember about how i like|show (?:me )?(?:your |the )?lessons|list (?:your |the )?lessons)\b", t):
+        return Action("lessons", SAFE, describe="reading back what I've learned")
+    m = re.match(r"^forget (?:lesson )?(?:number )?(\d{1,2})$", t)
+    if m:
+        return Action("forget", CONFIRM, {"which": int(m.group(1))}, f"forget lesson {m.group(1)}")
+    if re.match(r"^forget (?:everything|all|what) (?:you(?:'ve| have)? )?(?:learn(?:ed|t)|taught|been taught)", t) or t in ("forget all lessons", "forget your lessons"):
+        return Action("forget", CONFIRM, {"which": None}, "forget everything you've been taught")
+    if re.match(r"^(?:that (?:was|is|wasn'?t|isn'?t)|you (?:got|were|misunderstood|are)|(?:wrong|incorrect|bad answer|not what i asked)|"
+                r"too (?:slow|long|short|fast)|you (?:keep|always)|that'?s not (?:right|what))\b", t):
+        return Action("feedback", SAFE, {"note": t}, "noting that for later")
+    if re.match(r"^(?:approve|apply|accept|merge) (?:the |that |your )?(?:improvement|change|update)s?$", t):
+        return Action("approve_improvement", CONFIRM, describe="apply the improvement that was waiting for your approval")
+    if re.match(r"^undo (?:the |your )?(?:last |latest )?(?:improvement|self.?improvement|change)$", t):
+        return Action("undo_improvement", CONFIRM, describe="undo the last improvement")
+    m = re.match(r"^(?:improve|upgrade|fix|enhance|optimi[sz]e|self.?improve)(?: (?:yourself|your ?self|vicktor|doom|the assistant|the voice assistant))?(?: (?:so that|so|by|on|about|in|to|with|:|-))? ?(.*)$", t)
+    if m and (re.match(r"^(?:improve|upgrade|fix|enhance|optimi[sz]e|self.?improve) (?:yourself|your ?self|vicktor|doom|the assistant|the voice assistant)\b", t)
+              or t in ("improve", "self improve", "self improvement")):
+        return Action("self_improve", CONFIRM, {"request": m.group(1).strip()},
+                      "improve myself" + (f": {m.group(1)[:80]}" if m.group(1).strip() else " using what you've told me"))
     m = re.match(r"^(?:ask|tell|get|have|let) claude(?: code)? to (.+)$", t)
     if m:
         return _agent(m.group(1))

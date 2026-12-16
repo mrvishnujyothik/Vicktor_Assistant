@@ -26,16 +26,25 @@ def load_env(path: Optional[Path] = None) -> None:
                 os.environ.setdefault(k.strip(), v.strip().strip('"'))
 
 
+SPEECH_NOTE = (" Your input is the owner's speech passed through a speech recogniser, so it can contain mishearings "
+               "(for example 'Victor' for Vicktor, 'wept' or 'V A P T' for VAPT, homophones, dropped words). Work out what "
+               "they most plausibly meant from the conversation before answering, and answer that. If two readings are both "
+               "plausible, or a message is marked [unsure], do not guess: ask one short question starting with 'Did you mean'.")
+UNSURE_TAG = "[The speech recogniser was unsure about this message and may have misheard it.] "
+
+
 class Responder:
     def __init__(self, model: str = "claude-haiku-5-5", client=None, now: Callable = dt.datetime.now,
                  persona: Optional[str] = None, persona_models: Optional[Dict[str, str]] = None,
-                 address_as: Optional[str] = None, brain: str = "auto", persistent: bool = False):
+                 address_as: Optional[str] = None, brain: str = "auto", persistent: bool = False, training=None):
         self.model, self.now = model, now
         self.persona_models = persona_models or {}
         self.address_as = address_as
+        self.training = training
         self.persona: Optional[Persona] = PERSONAS.get(persona or "")
         self.history: List[dict] = []  # shared across personas so follow-ups survive a switch
         self.history_limit = 40        # messages (~20 turns) of memory for long conversations
+        self.unsure_next = False       # set by the assistant when the recogniser doubted the next message
         self._seq = 0                  # every history message gets a number, so a warm Claude process knows what it has seen
         self.client = client
         self.brain_name = "injected" if client is not None else "none"
@@ -97,7 +106,8 @@ class Responder:
             yield full
             return
         model, system = self._spec(self.persona)
-        msgs = self.history + [{"role": "user", "content": text, "n": self._seq}]
+        unsure, self.unsure_next = self.unsure_next, False
+        msgs = self.history + [{"role": "user", "content": (UNSURE_TAG + text) if unsure else text, "n": self._seq}]
         stream = getattr(self.client, "stream", None)
         if stream is None:                                  # SDK-style client without streaming support
             full = self._claude(text)
@@ -134,6 +144,9 @@ class Responder:
         system = p.system if p else SYSTEM
         if self.address_as:
             system += f" Address the user as '{self.address_as}'."
+        system += SPEECH_NOTE
+        if self.training is not None:
+            system += self.training.prompt_block()
         return model, system
 
     def warm(self) -> None:
