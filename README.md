@@ -8,7 +8,10 @@ USB mics and speakerphones, Bluetooth headsets, and monitor (HDMI/DisplayPort) s
   input/output selection, hot-plug watch, mic/speaker/echo diagnostics).
 - **Phase 2 — VAD + speech-to-text + wake word: implemented** (Silero VAD segmenter, local
   faster-whisper, fuzzy "Vicktor" matching on transcripts; live demo `scripts/listen.py`).
-- Phases 3–11 (wake word, STT, TTS, speaker ID, mood, Claude Code, Mac automation, memory,
+- **Phase 3 — speech output & conversation: implemented** (offline macOS TTS on the selected output
+  device, sentence-streamed and interruptible; local instant answers; Claude for open questions when
+  `ANTHROPIC_API_KEY` is set in `.env`; follow-up window; stop/cancel; optional barge-in).
+- Phases 4–11 (wake word, STT, TTS, speaker ID, mood, Claude Code, Mac automation, memory,
   agents, dashboard, security hardening): not started.
 
 ## Setup
@@ -26,6 +29,10 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
 ```bash
 .venv/bin/python scripts/listen.py   # say "Vicktor, open Claude Code" (downloads Whisper base.en on first run)
+```
+```bash
+cp .env.example .env   # optional: add ANTHROPIC_API_KEY for open-ended answers
+.venv/bin/python scripts/assistant.py   # "Vicktor, what time is it?" ... follow-ups need no wake word for 8 s
 ```
 Wake word note: "Vicktor" has no pretrained openWakeWord model, so Phase 2 detects it by VAD -> Whisper ->
 fuzzy match (~0.3 s STT on M4). A dedicated trained model can replace this later.

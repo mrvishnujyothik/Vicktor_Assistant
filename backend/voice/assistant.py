@@ -1,0 +1,72 @@
+"""Phase 3 orchestrator: listen -> wake word -> reply -> speak, with follow-ups and barge-in."""
+from __future__ import annotations
+
+import re
+import threading
+import time
+from typing import Callable, Optional
+
+from .listener import Heard, Listener
+
+STOP_WORDS = re.compile(r"^(stop|cancel|quiet|shut up|never ?mind|be quiet)\b")
+SLEEP_WORDS = re.compile(r"\b(that'?s all|goodbye|good bye|go to sleep)\b")
+
+
+class Assistant:
+    def __init__(self, am, stt, vad, speaker, responder, match: Callable,
+                 clock: Callable[[], float] = time.monotonic, log: Callable = print):
+        self.am, self.speaker, self.responder, self.match = am, speaker, responder, match
+        self.clock, self.log = clock, log
+        self.follow_window = float(am.config.get("follow_up_window_s", 8))
+        self.barge_in = bool(am.config.get("barge_in", False))
+        self.active_until = 0.0
+        self._resume_at = 0.0
+        self.listener = Listener(am, stt, vad, self.handle, match, muted=self._muted,
+                                 on_speech_start=self._speech_started)
+
+    # Don't hear ourselves: mute while speaking (unless barge-in is on) plus a short tail.
+    def _muted(self) -> bool:
+        if self.speaker.is_speaking:
+            self._resume_at = self.clock() + 0.5
+            return not self.barge_in
+        return self.clock() < self._resume_at
+
+    def _speech_started(self) -> None:
+        if self.barge_in and self.speaker.is_speaking:
+            self.speaker.stop()
+            self.log("(interrupted)")
+
+    def handle(self, h: Heard) -> None:
+        now = self.clock()
+        in_conversation = now < self.active_until
+        if h.woke:
+            command = h.command
+        elif in_conversation:
+            command = h.text
+        else:
+            self.log(f"heard (ignored): {h.text!r}")
+            return
+        self.log(f"you: {command or '(wake word only)'}")
+        if STOP_WORDS.match(command.strip().lower()):
+            self.speaker.stop()
+            self.active_until = 0.0
+            return
+        if SLEEP_WORDS.search(command.lower()):
+            self.active_until = 0.0
+            self._speak("Okay. Say Vicktor when you need me.")
+            return
+        answer = self.responder.reply(command)
+        self.log(f"vicktor: {answer}")
+        self._speak(answer)
+        self.active_until = self.clock() + self.follow_window
+
+    def _speak(self, text: str) -> None:
+        self.speaker.say(text, block=False)
+        self._resume_at = self.clock() + 0.5
+
+    def run(self) -> None:
+        self.listener.run()
+
+    def stop(self) -> None:
+        self.listener.stop()
+        self.speaker.stop()

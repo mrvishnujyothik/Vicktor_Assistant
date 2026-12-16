@@ -13,3 +13,11 @@ follow_system_default: true
 sample_rate: 16000           # 16 kHz mono is what STT/VAD engines expect
 channels_in: 1
 block_ms: 30
+
+# --- Phase 3: speech output & conversation ---
+tts_voice: null              # null = macOS system voice; e.g. "Samantha", "Daniel", "Aman"
+tts_rate_wpm: 185
+barge_in: false              # true = speaking stops when you talk over it (best with hardware echo
+                             # cancellation, e.g. a speakerphone; on plain speakers it can self-trigger)
+follow_up_window_s: 8        # after a reply, no wake word needed for this long
+claude_model: claude-haiku-5-5   # used only when ANTHROPIC_API_KEY is set
