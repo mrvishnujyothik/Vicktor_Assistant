@@ -112,7 +112,7 @@ class SlowClaude:
 
 
 def build(client=None, **cfg):
-    am = AudioManager(dict(CFG, **{**dict(merge_window_s=0.25, filler_delay_s=0.2, barge_confirm_s=0.0), **cfg}), FakeSD(EMEET, default=(1, 2)), transports=TR)
+    am = AudioManager(dict(CFG, **{**dict(merge_window_s=0.25, incomplete_wait_s=0.3, filler_delay_s=0.2, barge_confirm_s=0.0), **cfg}), FakeSD(EMEET, default=(1, 2)), transports=TR)
     spk = Spk()
     r = Responder(client=client, persona="vicktor", address_as="Master Vishnu")
     a = Assistant(am, None, None, spk, r, match_persona, log=lambda *x: None)

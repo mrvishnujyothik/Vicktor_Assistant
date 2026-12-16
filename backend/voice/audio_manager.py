@@ -244,7 +244,7 @@ class AudioManager:
             "devices": [{"name": d.name, "transport": d.transport, "input": d.is_input, "output": d.is_output} for d in devs],
             "chosen": {"input": self.config.get("input_device"), "output": self.config.get("output_device")},
             "preferred": self.config.get("preferred_devices") or [],
-            "events": list(self.events)[-12:],
+            "events": list(self.events)[-40:],
         }
 
     # -- hot-plug (does not touch PortAudio, so it is safe while streams are open) --

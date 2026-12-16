@@ -104,7 +104,7 @@ class MemoryStore:
             if project and r["project"] and r["project"] != project:
                 continue
             hay = _terms(r["text"] + " " + (r["project"] or "") + " " + r["kind"])
-            hits = sum(1 for t in terms if any(h == t or (len(t) > 3 and (h.startswith(t) or t.startswith(h))) for h in hay))
+            hits = sum(1 for t in terms if any(h == t or h.startswith(t) or (len(h) > 3 and t.startswith(h)) or (len(t) > 2 and t in h) for h in hay))
             if hits:
                 recency = 1.0 / (1.0 + (now - r["updated"]) / 86400.0 / 30.0)       # gentle preference for newer memories
                 scored.append((hits / len(terms) + 0.15 * recency, r))

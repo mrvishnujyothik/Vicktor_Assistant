@@ -166,7 +166,7 @@ def test_without_a_microphone_it_says_so_instead_of_pretending_to_listen():
 
 # ---------------------------------------------------------------- the assistant never leaves you without feedback
 def asst(devs, default, **cfg):
-    am, sd = am_for(devs, default, merge_window_s=0.25, filler_delay_s=0.2, barge_confirm_s=0.0, strict_activation=False, **cfg)
+    am, sd = am_for(devs, default, merge_window_s=0.25, incomplete_wait_s=0.3, filler_delay_s=0.2, barge_confirm_s=0.0, strict_activation=False, **cfg)
     sp = speaker(am)
     r = Responder(client=SlowClaude(), persona="vicktor", address_as="Master Vishnu")
     bus, met, notes = EventBus(), Metrics(), []

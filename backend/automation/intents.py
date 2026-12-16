@@ -37,7 +37,20 @@ def _number(s: str) -> Optional[int]:
     return None
 
 
+def _with_case(original: str, cleaned_tail: str) -> str:
+    """The cleaned text is lower-cased and unpunctuated for matching; notes should keep what you actually said ('QA', 'Vicktor')."""
+    words = cleaned_tail.split()
+    if not words:
+        return cleaned_tail
+    rx = re.compile(r"[\W_]*".join(re.escape(w) for w in words), re.I)
+    m = None
+    for m in rx.finditer(original):
+        pass                                                  # the last match: the tail of the sentence
+    return m.group(0).strip(" .,!?;:") if m else cleaned_tail
+
+
 def parse(text: str) -> Optional[Action]:
+    original = text
     t = clean(text)
     if not t:
         return None
@@ -49,7 +62,7 @@ def parse(text: str) -> Optional[Action]:
     m = re.match(r"^(?:please )?(?:remember|save|store|note(?: down)?|make a note of|keep in mind)(?: this| the| my| that)?(?: (idea|decision|fact|note|task|problem|project))?"
                  r"(?: that|:|,)? ?(?:for (?:the )?([a-z0-9 _-]{2,30}?) project[:,]? )?(.{4,})$", t)
     if m and not re.match(r"^(?:i prefer|i like|always|never|you should|answer|speak|talk|be |call me|use )", m.group(3)):
-        return Action("remember", SAFE, {"text": m.group(3), "kind": m.group(1) or "note", "project": (m.group(2) or "").strip() or None},
+        return Action("remember", SAFE, {"text": _with_case(original, m.group(3)), "kind": m.group(1) or "note", "project": (m.group(2) or "").strip() or None},
                       "saving that to memory")
     m = re.match(r"^(?:what (?:do you|did you|have you) (?:remember|save[d]?|store[d]?|note[d]?)(?: about| on)?|recall|search (?:your )?memory for|what did we (?:decide|say|discuss)(?: about| on)?|"
                  r"(?:do you )?remember(?: anything)? about|look up in (?:your )?memory)\s*(.*)$", t)
@@ -62,7 +75,7 @@ def parse(text: str) -> Optional[Action]:
         return Action("forget_all_memories", CONFIRM, describe="delete every saved memory")
     m = re.match(r"^(?:correct|change|update|fix) (?:memory|note) (?:number )?(\d{1,5}) (?:to|so it says|saying) (.{4,})$", t)
     if m:
-        return Action("correct_memory", SAFE, {"mem_id": int(m.group(1)), "text": m.group(2)}, f"correcting memory {m.group(1)}")
+        return Action("correct_memory", SAFE, {"mem_id": int(m.group(1)), "text": _with_case(original, m.group(2))}, f"correcting memory {m.group(1)}")
     # -- teaching and self-improvement ------------------------------------------------------------
     m = re.match(r"^(?:please )?(?:learn|remember) that (.+)$|^(?:from now on|next time|going forward)[, ]+(.+)$", t)
     if m:

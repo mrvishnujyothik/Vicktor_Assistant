@@ -36,7 +36,7 @@ class Down:
 
 
 def make(tmp_path, client=None, **cfg):
-    am = AudioManager(dict(CFG, **{**dict(merge_window_s=0.25, filler_delay_s=0.2, barge_confirm_s=0.0, strict_activation=False), **cfg}),
+    am = AudioManager(dict(CFG, **{**dict(merge_window_s=0.25, incomplete_wait_s=0.3, filler_delay_s=0.2, barge_confirm_s=0.0, strict_activation=False), **cfg}),
                       FakeSD(EMEET, default=(1, 2)), transports=TR)
     spk = Spk(); spk.rate_scale = 1.0; spk.lang_voice = None
     spk.persona = "vicktor"

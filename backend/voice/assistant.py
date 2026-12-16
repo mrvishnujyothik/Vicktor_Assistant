@@ -12,6 +12,7 @@ from typing import Callable
 
 from backend.automation.intents import CONFIRM, NO, YES, parse as parse_action
 from backend.memory.store import redact
+from backend.intelligence.conversation import ConversationState, ConversationStateMachine, SpeechPatternProcessor, speech_ready
 from backend.intelligence.modes import MODES, Style, mode_prompt, parse_mode, parse_style, speech_rate
 from backend.intelligence.mood import Mood, estimate
 from .listener import Heard, Listener
@@ -100,6 +101,13 @@ class Assistant:
         if hasattr(speaker, "on_unspoken"):
             speaker.on_unspoken = self._unspoken
         self.mode, self.style, self.mood = MODES["normal"], Style(), Mood()
+        # human conversation behaviour: speech patterns, topics, interruptions, an event-driven state machine
+        self.patterns = SpeechPatternProcessor()
+        self.conv = ConversationState(clock)
+        self.conv.env = lambda: {"microphone": getattr(am.input_device(), "name", None), "speaker": getattr(am.output_device(), "name", None)}
+        self.sm = ConversationStateMachine(clock, on_change=lambda s, why: self._conv_emit())
+        self.incomplete_wait_s = float(am.config.get("incomplete_wait_s", 2.5))   # a clearly unfinished sentence: wait this long for the rest
+        self._last_go_on, self._barge_t0 = -1e9, None
         self._base = {"rms": 0.06, "wps": 2.6, "pitch_cv": 0.18}      # your own usual loudness / pace / pitch movement (learned)
         self._t_req = None
         if hasattr(responder, "context_fn"):
@@ -131,6 +139,7 @@ class Assistant:
             self.bus.emit("level", v=min(1.0, rms * 12))
 
     def _speaking_changed(self, speaking: bool) -> None:
+        self.sm.go("SPEAKING" if speaking else ("LISTENING" if self.active_until > self.clock() else "IDLE"), "speaker")
         if speaking:
             if self._t_req is not None and self.metrics is not None:
                 t0, lat = self._t_req
@@ -208,8 +217,11 @@ class Assistant:
         # While he is only *thinking* (nothing audible yet), noise must never kill the pending answer: a TV or a
         # passer-by used to cancel it silently. A new command from you replaces it through the generation counter.
         speaking = self.speaker.is_speaking
+        if not speaking:
+            self.sm.go("SPEECH_IN_PROGRESS", "you started talking")
         if not (speaking and self.barge_in):
             return
+        self._barge_t0 = self._barge_t0 or self.clock()
         if self.barge_confirm_s > 0:
             # his own voice leaking into the mic must not cut him off: wait until you are *still* talking
             gated = getattr(self.listener, "verify", None) is not None
@@ -222,8 +234,18 @@ class Assistant:
             self._interrupt()
 
     def _interrupt(self) -> None:
+        cut = self.conv.reply_interrupted()                    # remember where he was, so "where exactly?" means what he just said
+        t_stop = self.clock()
         self.cancel_response()
+        if self.metrics is not None:
+            self.metrics.record("stop_call", self.clock() - t_stop)                          # how long stopping the audio itself took
+            if self._barge_t0 is not None:
+                self.metrics.record("barge_in", self.clock() - self._barge_t0)               # you started talking -> his audio stopped
+        self._barge_t0 = None
+        self.sm.interrupt()
         self._state("listening")
+        if cut:
+            self._emit("note", text="Interrupted: the rest of that reply was dropped.", level="info")
         self.log("(interrupted)")
 
     def cancel_response(self) -> None:
@@ -311,6 +333,15 @@ class Assistant:
                 self._speak(self.responder.phrase("ready", "Ready."))
                 return
             command = rest                                    # "switch to Doom and explain X" -> Doom answers X
+        cl = self.patterns.process(command)                       # fillers, stutters, "no wait, ...", false starts, unfinished sentences
+        if command.strip() and not cl.text.strip() and not (activating or cl.topic_change):
+            if in_conversation:
+                self.active_until = self.clock() + self.follow_window         # only "um..." / "hmm": keep listening, say nothing
+            return
+        command = cl.text
+        if not stop_now:
+            self.conv.user_turn(cl)
+            self.sm.go("INTENT_RESOLUTION", cl.kind)
         self._last_h = h
         self._t_req = (self.clock(), 0.0 if h.typed else float(h.latency_after_speech)) if command.strip() else None
         if self.metrics is not None and not h.typed:
@@ -343,6 +374,25 @@ class Assistant:
             if not command.strip():
                 self._speak(self.responder.phrase("ready", "Ready."))
                 return
+        if cl.hold:                                              # "wait" / "hold on": go quiet and listen, no reply
+            self.speaker.stop()
+            self.cancel_response()
+            self.active_until = self.clock() + max(self.follow_window, 120.0)
+            self.sm.go("WAITING_FOR_USER", "hold")
+            self._state("listening")
+            return
+        if cl.topic_change and not command.strip():              # "forget that for now" with nothing after it
+            self._speak(self.responder.phrase("ack", "Done.").rstrip(".") + ". Setting that aside." if False else "Setting that aside.")
+            self.active_until = self.clock() + self.follow_window
+            return
+        if cl.resume and len(command.split()) <= 4 and not self.conv.interrupted and not self.conv.summary()["suspended"] and not self._held:
+            self._speak("Go on, I'm listening.")                 # nothing to resume
+            self.active_until = self.clock() + self.follow_window
+            return
+        if cl.incomplete and not h.typed and command.strip() and not stop_now:     # an unfinished sentence is never acted on
+            self._hold_fragment((self._held + " " + command).strip() if (self._held and not h.woke) else command)
+            self.active_until = self.clock() + self.follow_window
+            return
         if QUIET_WORDS.search(command.lower()):                 # silent standby until you say a wake name
             self.speaker.stop()
             self.active_until = 0.0
@@ -421,10 +471,19 @@ class Assistant:
                 self.metrics.event("error", what)
             elif kind in self._AUDIO_RECOVERIES and (kind in ("fallback", "device_connected") or ev.get("was")):
                 self.metrics.event("recovery", what)
+        if kind in ("fallback", "device_connected", "device_disconnected", "selection", "output_failed", "input_unavailable"):
+            self.conv.device_changed()                              # the conversation carries on; Claude is told the change is temporary
+        if kind in ("input_unavailable", "output_failed"):
+            self.sm.go("AUDIO_RECOVERY", kind)
+        elif kind in ("fallback", "device_connected", "input_active", "output_active"):
+            self.sm.audio_restored()
         self.log(f"[audio] {kind} {ev.get('name') or ev.get('failed') or ''} {('-> ' + ev['to']) if ev.get('to') else ''}".strip())
         if kind == "input_unavailable":
             self._desktop_notify_once("mic", "Vicktor can't hear you", "No microphone is available, so I'm not listening. Connect one or pick another input.")
         threading.Thread(target=self._emit_audio_status, daemon=True, name="audio-status").start()
+
+    def _conv_emit(self) -> None:
+        self._emit("conv", value={**self.sm.snapshot(), **self.conv.summary()})
 
     def _emit_audio_status(self) -> None:
         try:
@@ -528,7 +587,7 @@ class Assistant:
 
     def _context(self, text: str) -> str:
         """Per-turn extras for Claude: shared memory, a tentative mood hint, the voice mode. Both assistants see the same."""
-        out = ""
+        out = self.conv.note(text)
         if self.memory is not None:
             out += self.memory.context_block(text)
         if self.style.mood_aware:
@@ -575,10 +634,33 @@ class Assistant:
             return
         self._respond(full, self._doubt)
 
+    def _hold_fragment(self, text: str) -> None:
+        """A sentence that stopped half way ("Can you open...", "What if we"): wait for the rest, then act on the whole thing."""
+        self._cancel_held()
+        self._held = text
+        self._timer = threading.Timer(self.incomplete_wait_s, self._flush_held)
+        self._timer.daemon = True
+        self._timer.start()
+        self.sm.go("POSSIBLE_THINKING_PAUSE", "unfinished sentence")
+
     def _flush_held(self) -> None:
-        text, self._held, self._timer = self._held, "", None
-        if text:
-            self._respond(text, self._doubt)
+        text, self._timer = self._held, None
+        if not text:
+            return
+        if self.patterns.process(text).incomplete and len(text.split()) < 6:    # a short stub ("Can you open..."): ask once, keep it
+            if self.clock() - self._last_go_on > 60 and self.active_until > self.clock():
+                self._last_go_on = self.clock()
+                self._speak("Go on, I'm listening.", show=False)
+            expire = threading.Timer(25.0, lambda t=text: self._expire_fragment(t))
+            expire.daemon = True
+            expire.start()
+            return                                               # never answer or act on half a sentence
+        self._held = ""
+        self._respond(text, self._doubt)
+
+    def _expire_fragment(self, text: str) -> None:
+        if self._held == text:
+            self._held = ""
 
     def _respond(self, command: str, unsure: bool = False) -> None:
         """Answer without blocking the ears: sentences are spoken as they arrive, a short filler covers slow
@@ -588,13 +670,17 @@ class Assistant:
         self._gen += 1
         gen = self._gen
         self._state("thinking")
+        self.conv.reply_start()
+        self.sm.go("CLAUDE_PROCESSING", "asked Claude")
         quick = getattr(self.responder, "client", True) is None or (
             hasattr(self.responder, "local") and self.responder.local(command) is not None)
         if quick:                                              # instant local answer: no threads, no waiting
             answer = self.responder.reply(command)
             self.log(f"{self.persona_key or 'vicktor'}: {answer}")
             self._emit("reply", text=answer, persona=self.persona_key)
-            self._speak(answer, show=False)
+            self.conv.assistant_sentence(answer)
+            self.conv.reply_done()
+            self._speak(speech_ready(answer), show=False)
             return
         if unsure and hasattr(self.responder, "unsure_next"):
             self.responder.unsure_next = True                   # Claude is told to ask 'Did you mean…?' rather than guess
@@ -632,7 +718,7 @@ class Assistant:
         threading.Thread(target=pump, daemon=True, name="reply").start()
 
         def sentences():
-            first = True
+            first, finished = True, False
             try:
                 while True:
                     try:
@@ -647,11 +733,18 @@ class Assistant:
                         return
                     first = False
                     if item is END or self._gen != gen:
+                        finished = item is END and self._gen == gen
                         return
                     self.log(f"{self.persona_key or 'vicktor'}: {item}")
-                    self._emit("reply", text=item, persona=self.persona_key, partial=True)
-                    yield item
+                    self._emit("reply", text=item, persona=self.persona_key, partial=True)      # the screen shows it as written (code, links)
+                    self.conv.assistant_sentence(item)
+                    self.sm.go("RESPONSE_STREAMING", "first words")
+                    spoken = speech_ready(item)                                              # the ear gets it as a person would say it
+                    if spoken:
+                        yield spoken
             finally:
+                if finished:
+                    self.conv.reply_done()
                 if self._gen == gen:
                     self._inflight = False
                 try:
@@ -668,6 +761,7 @@ class Assistant:
             self._emit("pending", value=None)
 
     def _run(self, act, h) -> None:
+        self.sm.go("TASK_EXECUTION", act.kind)
         result = self.automation.execute(act)
         self._emit("action", kind=act.kind, describe=act.describe, result=result)
         if act.kind in ("agent_task", "self_improve") and result.startswith("On it"):
@@ -698,11 +792,16 @@ class Assistant:
         self._last_text = ""                      # after 'stop', the next "Hello …" is always a fresh call
         """Strictly stop: no more speech, no pending answer, no held fragment; wake only on 'Hello Vicktor/Doom'."""
         self._cancel_held()
+        busy = self._inflight or self.speaker.is_speaking
+        cut = self.conv.reply_interrupted()
         self.cancel_response()
         self.pending = None
         self._emit("pending", value=None)
         self.active_until = 0.0
+        self.sm.go("SESSION_SUSPENDED", "stop")
         self._state("standby")
+        if busy or cut:
+            self._emit("note", text="Stopped: that reply was cut off.", level="warn")
         self.log("(stopped: silent until you say 'Hello Vicktor' or 'Hello Doom')")
 
     def emergency_stop(self) -> None:

@@ -22,6 +22,7 @@ const INITIAL: ViewState = {
   task: null,
   system: null,
   audio: null,
+  conv: null,
   mode: { key: "normal", label: "Normal" },
   mood: { label: "unclear", confidence: 0, stated: false },
   metrics: null,
@@ -113,7 +114,7 @@ export function useAssistant(): { view: ViewState; meter: React.MutableRefObject
                 devices: s.devices ?? {}, gate: s.gate ?? {}, task: s.task ?? null,
                 pending: s.pending ? { ...s.pending, at: Date.now() } : null, entries: toEntries(ev.history ?? []),
                 mode: s.mode ?? v.mode, mood: s.mood ?? v.mood, metrics: s.metrics ?? null, brainOk: s.brain ? !!s.brain.ok : true,
-                memoryCount: s.memory?.count ?? 0, audio: s.audio ?? null,
+                memoryCount: s.memory?.count ?? 0, audio: s.audio ?? null, conv: s.conv ?? null,
               };
             }
             case "state": return { ...v, state: ev.value };
@@ -123,6 +124,7 @@ export function useAssistant(): { view: ViewState; meter: React.MutableRefObject
             case "gate": return { ...v, gate: ev.value ?? {} };
             case "pending": return { ...v, pending: ev.value ? { ...ev.value, at: Date.now() } : null };
             case "task": return { ...v, task: ev.value ?? null };
+            case "conv": return { ...v, conv: ev.value ?? null };
             case "audio": return { ...v, audio: ev.value ?? null };
             case "mode": return { ...v, mode: ev.value };
             case "mood": return { ...v, mood: ev.value };

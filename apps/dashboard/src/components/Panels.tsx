@@ -17,7 +17,11 @@ const KIND: Record<string, string> = {
   error: "Device error", text_fallback: "Shown as text", selection: "Selection changed", test_input: "Mic test", test_output: "Speaker test",
 };
 const BAD = new Set(["output_failed", "input_unavailable", "output_unavailable", "device_disconnected", "error", "text_fallback"]);
-function evText(e: AudioEvent): string {
+function evText(e: AudioEvent & { mode?: string; input?: string | null; output?: string | null }): string {
+  if (e.kind === "selection") {
+    const m = e.mode === "manual" ? "Manual" : e.mode === "preferred" ? "Preferred" : "Automatic";
+    return `${m}${e.mode === "manual" ? `: mic ${e.input ?? "auto"}, speaker ${e.output ?? "auto"}` : ""}`;
+  }
   const who = e.name ?? e.failed ?? "";
   const to = e.to ? ` → ${e.to}` : "";
   const res = e.ok === undefined ? "" : e.ok ? " ✓" : ` ✗${e.error ? ` (${e.error})` : ""}`;
@@ -112,6 +116,17 @@ export function Panels({ view, onPick }: { view: ViewState; onPick: (t: string) 
   const unk = "Unknown — not connected";
   return (
     <aside className="panels">
+      <section className="card">
+        <h3>Conversation</h3>
+        {off || !view.conv ? <p className="muted">{off ? "Unknown — not connected" : "No conversation yet"}</p> : (
+          <dl>
+            <dt>State</dt><dd>{view.conv.state.toLowerCase().replace(/_/g, " ")}</dd>
+            <dt>Topic</dt><dd>{view.conv.topic ?? "—"}</dd>
+            {view.conv.suspended.length > 0 && (<><dt>Set aside</dt><dd>{view.conv.suspended.join("; ")}</dd></>)}
+            {view.conv.decisions.length > 0 && (<><dt>Decided</dt><dd>{view.conv.decisions.slice(-2).join("; ")}</dd></>)}
+          </dl>
+        )}
+      </section>
       <AudioCard a={view.audio} off={off} muted={view.muted} />
       <section className="card">
         <h3>Talk-over</h3>

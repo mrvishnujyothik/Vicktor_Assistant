@@ -90,4 +90,9 @@ DOOM = Persona(
         "denied": "Doom does not recognise that voice. It is not obeyed.",
     })
 
+from .conversation import STYLE_NOTE  # noqa: E402
+
+for _p in (VICKTOR, DOOM):                       # one conversational style for both; Persona is frozen, so set it once at import
+    object.__setattr__(_p, "system", _p.system + STYLE_NOTE)
+
 PERSONAS: Dict[str, Persona] = {"vicktor": VICKTOR, "doom": DOOM}

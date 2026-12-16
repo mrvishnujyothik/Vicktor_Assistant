@@ -189,3 +189,16 @@ Run both personas at once: `scripts/enroll.py` once, then `scripts/assistant.py`
   (banner + notification) instead of pretending to listen. Conversation state is untouched by device changes; Vicktor/Doom switching never touches audio.
 - **Check real hardware:** `scripts/audio_check.py [--latency]` records from every microphone, plays a chime to every speaker while a microphone listens,
   forces a real PortAudio failure to exercise failover, and times first sound per speaker. "Accepted" is not "audible": it reports both.
+
+## Talking like a person
+`backend/intelligence/conversation.py` (deterministic, tested; Claude stays the only reasoner):
+- **Speech patterns:** fillers and stutters are dropped (emphasis like "really, really" kept); self-corrections ("open Chrome, no wait, Safari",
+  "for Monday... actually Tuesday", "to John, sorry, I meant James") keep the final wording and tell Claude what was taken back; false starts
+  ("Can you create a... actually, before that, check my project") act on the last intention and remember the abandoned one without doing it.
+- **Unfinished sentences** ("Can you open...", "What if we") are never acted on: it waits, then asks "Go on, I'm listening." once. "Wait" / "hold on"
+  silence it; "go ahead" / "let's continue" resume; "forget that for now" sets the topic aside and brings it back on request.
+- **Interruptions:** cutting in remembers what he was saying, so "Where exactly?" means that; the dropped rest of the reply is marked in the transcript; stale
+  speech never queues up; stop latency is measured (`barge_in`, `stop_call` stages).
+- **Context without repetition:** each turn Claude gets a short note (topic, set-aside topics, decisions, ruled-out options, repeated preferences, what "that"
+  probably refers to, the time, a temporary-device-change flag), not the whole conversation. Spoken text is cleaned of markdown, URLs and code.
+- **State machine:** 18 event-driven states, interruption legal from any state; shown on the dashboard's Conversation card.

@@ -10,7 +10,7 @@ from collections import deque
 from typing import Callable, Dict, List
 
 KEEP_IN_HISTORY = {"heard", "reply", "action", "task", "persona", "note"}
-STATE_KEYS = {"state", "persona", "muted", "devices", "pending", "task", "gate", "mode", "mood", "metrics", "brain", "style", "memory", "audio"}
+STATE_KEYS = {"state", "persona", "muted", "devices", "pending", "task", "gate", "mode", "mood", "metrics", "brain", "style", "memory", "audio", "conv"}
 
 
 class EventBus:
