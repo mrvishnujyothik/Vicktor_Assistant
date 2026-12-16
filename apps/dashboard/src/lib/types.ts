@@ -44,6 +44,7 @@ export interface Metrics {
   recoveries: { t: string; what: string }[];
 }
 
+export interface Privacy { audio_leaves_mac?: boolean; cloud_audio_providers?: string[]; text_to?: string; allow_cloud?: boolean; usage?: { day: string; providers: Record<string, Record<string, number | boolean>>; limits: Record<string, number> } }
 export interface ConvState { state: string; topic: string | null; suspended: string[]; decisions: string[]; interrupted: boolean }
 export interface AudioDev { name: string; transport: string; input: boolean; output: boolean }
 export interface AudioEvent { t: string; kind: string; name?: string; failed?: string; to?: string; was?: string; side?: string; error?: string; ok?: boolean }
@@ -80,6 +81,7 @@ export interface ViewState {
   system: SystemStats | null;
   audio: AudioStatus | null;
   conv: ConvState | null;
+  privacy: Privacy | null;
   mode: ModeInfo;
   mood: MoodInfo;
   metrics: Metrics | null;

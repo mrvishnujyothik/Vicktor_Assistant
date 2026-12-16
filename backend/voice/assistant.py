@@ -45,7 +45,7 @@ SLEEP_WORDS = re.compile(r"\b(that'?s all|goodbye|good bye|go to sleep)\b")
 class Assistant:
     def __init__(self, am, stt, vad, speaker, responder, match: Callable,
                  clock: Callable[[], float] = time.monotonic, log: Callable = print,
-                 verifier=None, automation=None, audit=None, bus=None, memory=None, metrics=None):
+                 verifier=None, automation=None, audit=None, bus=None, memory=None, metrics=None, usage=None):
         self.am, self.speaker, self.responder, self.match = am, speaker, responder, match
         self.clock, self.log = clock, log
         # Continuous mode: once woken, keep answering until you say "stop" (or sit idle for a long while).
@@ -93,7 +93,8 @@ class Assistant:
             speaker.on_speaking = self._speaking_changed
         self.automation, self.audit, self.bus = automation, audit, bus
         self.mic_muted = False
-        self.memory, self.metrics = memory, metrics
+        self.memory, self.metrics, self.usage = memory, metrics, usage
+        self.privacy_fn = None                                      # set by the launcher: what leaves this Mac, for the dashboard
         self.notify_fn = self._desktop_notify                       # replaceable in tests
         self._unspoken_buf, self._unspoken_timer, self._unspoken_lock = [], None, threading.Lock()
         self._last_audio_note = {}
@@ -682,6 +683,14 @@ class Assistant:
             self.conv.reply_done()
             self._speak(speech_ready(answer), show=False)
             return
+        if self.usage is not None:                              # Claude gets text only; count it, and honour the daily cap you set
+            if not self.usage.allowed("claude"):
+                self.log("(daily Claude limit reached)")
+                self._inflight = False
+                self._speak("I've reached the daily Claude limit you set, so I can only do local commands until tomorrow.")
+                return
+            self.usage.record("claude", "requests", 1, cloud=True)
+            self._emit("privacy", value=self.privacy_fn() if self.privacy_fn else {"usage": self.usage.summary()})
         if unsure and hasattr(self.responder, "unsure_next"):
             self.responder.unsure_next = True                   # Claude is told to ask 'Did you mean…?' rather than guess
         routed: list = []

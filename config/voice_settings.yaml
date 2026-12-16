@@ -61,3 +61,10 @@ auto_improve_idle_min: 10     # ...and only after you have been quiet this long
 # --- while you are talking to Vicktor/Doom nothing you say is dropped ---
 conversation_accept_score: 0.25   # in a conversation a voice-match this high counts as you (TV/strangers score ~0.0-0.2)
 conversation_min_dbfs: -60        # and quieter speech than usual is still transcribed
+
+# Speech providers (see docs/AUDIO_STACK.md). Everything listed here runs locally; audio never leaves the Mac.
+providers:
+  stt: [faster-whisper]          # ordered: the first is primary, later ones are used only if it fails
+  allow_cloud: false             # a provider flagged cloud is never built unless this is true (and the dashboard then says so)
+  limits:                        # per-day caps; 0 = unlimited. "claude" counts requests (text only) to Claude.
+    claude: 0

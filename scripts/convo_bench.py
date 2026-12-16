@@ -78,7 +78,7 @@ class FakeSD:
     OutputStream = QuietOut
     def __init__(self):
         self.devs = [{"name": "EMEET OfficeCore M1A", "max_input_channels": 1, "max_output_channels": 2, "default_samplerate": 16000}]
-        self.default = (0, 0)
+        self.default = type("D", (), {"device": (0, 0)})()
     def query_devices(self, *a, **k): return self.devs
     def stop(self): pass
 
@@ -88,8 +88,13 @@ def main():
     ap.add_argument("--quick", action="store_true", help="first 6 turns only")
     ap.add_argument("--oneshot", action="store_true", help="old behaviour: a new Claude process per answer")
     ap.add_argument("--model", default="base.en")
+    ap.add_argument("--lean", action="store_true", help="A/B: drop the conversation note and style instructions from the prompts")
     a = ap.parse_args()
     load_env()
+    if a.lean:
+        from backend.intelligence.conversation import STYLE_NOTE
+        for p_ in PERSONAS.values():
+            object.__setattr__(p_, "system", p_.system.replace(STYLE_NOTE, ""))
     am = AudioManager({"preferred_devices": [], "follow_system_default": True, "sample_rate": 16000, "strict_activation": False,
                        "merge_window_s": 1.0, "filler_delay_s": 99,   # off here, so TOTAL is the first real word, not "One moment"
                         "barge_confirm_s": 0.3, "address_as": "Master Vishnu"},
@@ -106,6 +111,8 @@ def main():
     stt.transcribe(speak("Samantha", "warm up")); time.sleep(0 if a.oneshot else 8); print(f"warm-up {time.time()-t:.1f}s (Claude processes primed: {not a.oneshot})", flush=True)
     asst = Assistant(am, stt, None, speaker, resp, match_persona, log=lambda *x: None)
     asst.set_persona("vicktor")
+    if a.lean:
+        asst.conv.note = lambda text: ""
 
     marks = {}
     orig_handle = asst.handle

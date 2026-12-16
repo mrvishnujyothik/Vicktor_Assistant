@@ -24,7 +24,7 @@ from backend.voice.assistant import Assistant  # noqa: E402
 from backend.voice.audio_manager import AudioManager  # noqa: E402
 from backend.security.secrets_manager import get_fernet  # noqa: E402
 from backend.voice.speaker_identity import ProfileStore, SpeakerEncoder, SpeakerVerifier  # noqa: E402
-from backend.voice.speech_to_text import WhisperSTT  # noqa: E402
+from backend.voice.providers import UsageTracker, build_stt, privacy_summary  # noqa: E402
 from backend.voice.text_to_speech import Speaker  # noqa: E402
 from backend.voice.vad import SileroVAD  # noqa: E402
 from backend.intelligence.personas import PERSONAS  # noqa: E402
@@ -93,8 +93,10 @@ def main():
         print("Voice gate OFF (no enrolled profile - run scripts/enroll.py).")
     root_dir = Path(__file__).resolve().parents[1]
     bus = None if a.no_ui else EventBus(persist=root_dir / "data" / "history.jsonl")
-    asst = Assistant(am, WhisperSTT(a.model), SileroVAD(), speaker, resp, match_persona, verifier=verifier,
-                     automation=None if a.no_automation else mac, audit=AuditLog(), bus=bus, memory=memory, metrics=metrics)
+    usage = UsageTracker(limits=(am.config.get("providers") or {}).get("limits"))
+    stt = build_stt(am.config, a.model, usage, on_event=lambda k, w: metrics.event("error" if k == "stt_error" else "recovery", w))
+    asst = Assistant(am, stt, SileroVAD(), speaker, resp, match_persona, verifier=verifier,
+                     automation=None if a.no_automation else mac, audit=AuditLog(), bus=bus, memory=memory, metrics=metrics, usage=usage)
     if bus is not None:
         token = load_or_create(root_dir / "data" / "ui_token")     # stable across restarts
         bus.emit("devices", value={"mic": am.input_device().name, "speaker": am.output_device().name,
@@ -110,6 +112,8 @@ def main():
             ver = "dev"
         bus.emit("memory", value={"count": memory.count()})
         bus.emit("audio", value=am.status())
+        asst.privacy_fn = lambda: privacy_summary(am.config, resp.brain_name if resp.uses_claude else "nothing (local rules only)", usage)
+        bus.emit("privacy", value=asst.privacy_fn())
         serve(create_app(bus, asst, token, version=ver, memory=memory, metrics=metrics, audio=am), a.ui_port)
         start_system_monitor(bus)
         url = f"http://127.0.0.1:{a.ui_port}/?token={token}"

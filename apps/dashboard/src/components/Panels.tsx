@@ -127,6 +127,19 @@ export function Panels({ view, onPick }: { view: ViewState; onPick: (t: string) 
           </dl>
         )}
       </section>
+      <section className="card">
+        <h3>Privacy &amp; usage</h3>
+        {off || !view.privacy ? <p className="muted">Unknown — not connected</p> : (() => {
+          const p = view.privacy, u = p.usage?.providers?.claude, lim = p.usage?.limits?.claude;
+          return (
+            <dl>
+              <dt>Your voice</dt><dd className={p.audio_leaves_mac ? "warn" : ""}>{p.audio_leaves_mac ? `Cloud processing ON: ${p.cloud_audio_providers?.join(", ")}` : "Stays on this Mac"}</dd>
+              <dt>Your words (text)</dt><dd>{p.text_to ? `Sent to ${p.text_to}` : "Not sent anywhere"}</dd>
+              <dt>Claude today</dt><dd>{Number(u?.requests ?? 0)} request{Number(u?.requests ?? 0) === 1 ? "" : "s"}{lim ? ` of ${lim}` : " (no limit set)"}</dd>
+            </dl>
+          );
+        })()}
+      </section>
       <AudioCard a={view.audio} off={off} muted={view.muted} />
       <section className="card">
         <h3>Talk-over</h3>
