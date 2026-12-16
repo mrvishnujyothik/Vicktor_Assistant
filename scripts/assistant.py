@@ -81,8 +81,10 @@ def main():
     print(f"Mic: {am.input_device().name} | Speaker: {am.output_device().name} | "
           f"Brain: {resp.brain_name if resp.uses_claude else 'local rules only (log in to Claude Code or set ANTHROPIC_API_KEY)'}")
     root = Path(__file__).resolve().parents[1]
+    from backend.automation.reminders import ReminderScheduler, ReminderStore
+    reminders = ReminderStore(root / "data" / "reminders.db")
     mac = MacController(projects={"vicktor": str(root), **(am.config.get("projects") or {})}, agent=AgentRunner(),
-                        improver=SelfImprover(), training=training, exchange=lambda: resp.history[-2:], memory=memory)
+                        improver=SelfImprover(), training=training, reminders=reminders, exchange=lambda: resp.history[-2:], memory=memory)
     speaker = Speaker(am)
     speaker.set_persona(PERSONAS[start])
     speaker.warm(PERSONAS.values())        # pre-load both voices: switching Vicktor <-> Doom is instant
@@ -100,6 +102,7 @@ def main():
     stt = build_stt(am.config, a.model, usage, on_event=lambda k, w: metrics.event("error" if k == "stt_error" else "recovery", w))
     asst = Assistant(am, stt, SileroVAD(), speaker, resp, match_persona, verifier=verifier,
                      automation=None if a.no_automation else mac, audit=AuditLog(), bus=bus, memory=memory, metrics=metrics, usage=usage)
+    ReminderScheduler(reminders, asst.reminder_due).start()          # spoken or shown when a reminder you set comes due
     if bus is not None:
         token = load_or_create(root_dir / "data" / "ui_token")     # stable across restarts
         bus.emit("devices", value={"mic": am.input_device().name, "speaker": am.output_device().name,

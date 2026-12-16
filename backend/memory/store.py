@@ -14,8 +14,10 @@ from typing import Dict, List, Optional
 
 DB = Path(__file__).resolve().parents[2] / "data" / "memory.db"
 KINDS = ("note", "idea", "decision", "fact", "project", "task", "problem")
+# Token shapes also come from OpenJarvis's credential stripper (Apache-2.0): GitHub gho_, Slack xoxb-, Bearer tokens.
+_TOKENS = re.compile(r"(sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|gh[po]_[A-Za-z0-9]{36}|xox[bp]-[0-9A-Za-z-]+|Bearer\s+[A-Za-z0-9_.-]{20,})")
 _SECRET = re.compile(
-    r"(sk-[a-z0-9_-]{8,}|ghp_[a-z0-9]{16,}|AKIA[0-9A-Z]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY|\bpassword\b|\bpasscode\b|\bpin\b\s*(is|:)|"
+    r"(sk-[a-z0-9_-]{8,}|gh[po]_[a-z0-9]{16,}|xox[bp]-[0-9a-z-]{8,}|bearer\s+[a-z0-9_.-]{20,}|AKIA[0-9A-Z]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY|\bpassword\b|\bpasscode\b|\bpin\b\s*(is|:)|"
     r"\b(?:api|secret|access)[ _-]?(?:key|token)\b|\bcvv\b|\b(?:\d[ -]?){13,19}\b|\botp\b|\bone[- ]time (?:code|password)\b)", re.I)
 _STOP = set("a an the of to for and or in on at is are was were be it this that with my your our i you we do does did how what when where "
             "why who which about me remember recall tell please can could would should have has had not no yes".split())
@@ -118,6 +120,11 @@ class MemoryStore:
             return ""
         return "[Memory you were asked to keep, shared by both assistants: " + " | ".join(
             f"#{r['id']} ({r['kind']}) {r['text']}" for r in rows) + "] "
+
+
+def strip_credentials(text: str) -> str:
+    """Remove token-shaped strings but keep the rest of the sentence (used on what is sent to Claude)."""
+    return _TOKENS.sub("[removed: looks like a key]", text or "")
 
 
 def redact(text: str) -> str:

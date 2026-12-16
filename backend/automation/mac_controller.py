@@ -28,13 +28,14 @@ class MacController:
     def __init__(self, approved_dirs: Optional[List[Path]] = None, projects: Optional[Dict[str, str]] = None,
                  run: Callable = subprocess.run, apps: Optional[List[str]] = None,
                  on_stop: Optional[Callable[[], None]] = None, now: Callable = dt.datetime.now,
-                 agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, training=None,
+                 agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, training=None, reminders=None,
                  exchange: Optional[Callable[[], list]] = None, memory=None):
         self.approved = [Path(p).expanduser().resolve() for p in (approved_dirs or
                          [HOME / "Documents", HOME / "Desktop", HOME / "Downloads", HOME / "Pictures"])]
         self.projects = {k.lower(): Path(v).expanduser() for k, v in (projects or {}).items()}
         self._run, self._apps, self.on_stop, self.now = run, apps, on_stop, now
         self.memory = memory
+        self.reminders = reminders
         self.agent, self.notify = agent, notify
         self.improver, self.training, self.exchange = improver, training, exchange or (lambda: [])
 
@@ -282,6 +283,33 @@ class MacController:
         return f"Typed into {front or 'the front app'}."
 
     # -- shared memory ---------------------------------------------------------------------------------
+    def do_reminder_help(self) -> str:
+        return "When should I remind you? Say, for example, remind me in twenty minutes to stretch."
+
+    def do_add_reminder(self, phrase: str) -> str:
+        if self.reminders is None:
+            return "Reminders aren't set up."
+        from .reminders import describe_when, parse_reminder
+        got = parse_reminder(phrase, self.now())
+        if got is None:
+            return self.do_reminder_help()
+        when, text = got
+        self.reminders.add(when, text)
+        return f"Okay, I'll remind you {describe_when(when, self.now())} to {text}."
+
+    def do_list_reminders(self) -> str:
+        rows = self.reminders.open() if self.reminders else []
+        if not rows:
+            return "You have no reminders."
+        from .reminders import describe_when
+        now = self.now()
+        parts = [f"{t}, {describe_when(dt.datetime.fromtimestamp(d), now)}" for _, d, t in rows[:5]]
+        return f"You have {len(rows)} reminder{'s' if len(rows) != 1 else ''}: " + "; ".join(parts) + "."
+
+    def do_clear_reminders(self) -> str:
+        n = self.reminders.clear() if self.reminders else 0
+        return f"Cleared {n} reminder{'s' if n != 1 else ''}."
+
     def do_remember(self, text: str, kind: str = "note", project: Optional[str] = None) -> str:
         if self.memory is None:
             return "Memory isn't set up."

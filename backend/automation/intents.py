@@ -57,7 +57,18 @@ def parse(text: str) -> Optional[Action]:
     if re.match(r"^(emergency stop|stop everything|abort)\b", t):
         return Action("emergency_stop", SAFE, describe="stopping everything")
     if NEGATED.match(t):
-        return None                                      # "don't open it", "not taking any action", "no, close it": never turned into an action
+        return None
+    if re.match(r"^(?:please |can you |could you )?remind me\b", t):
+        import datetime as _dt
+        from .reminders import parse_reminder
+        got = parse_reminder(t, _dt.datetime.now())
+        if got:
+            return Action("add_reminder", SAFE, {"phrase": t}, "setting a reminder")      # the controller re-reads the time with its own clock
+        return Action("reminder_help", SAFE, {}, "asking when")
+    if re.match(r"^(?:what(?:'s| are| is)|list|show|read|any|do i have any) (?:me )?(?:my |the )?(?:upcoming )?reminders?\b", t):
+        return Action("list_reminders", SAFE, {}, "reading your reminders")
+    if re.match(r"^(?:clear|cancel|delete|remove) (?:all )?(?:of )?(?:my |the )?reminders?\b", t):
+        return Action("clear_reminders", CONFIRM, {}, "clear all your reminders")                                      # "don't open it", "not taking any action", "no, close it": never turned into an action
     if re.search(r"\b(take|capture|grab) (a |the )?screenshot\b|\bscreenshot\b", t):
         return Action("screenshot", SAFE, describe="taking a screenshot")
     # -- shared memory (both assistants read and write the same notes) -------------------------------

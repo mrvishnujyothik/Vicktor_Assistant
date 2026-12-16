@@ -12,6 +12,7 @@ from typing import Callable, Dict, List, Optional
 from .personas import BASE_SYSTEM, PERSONAS, Persona
 
 SYSTEM = BASE_SYSTEM
+from backend.memory.store import strip_credentials
 from .address import AddressPolicy
 from .backup_brain import DEFAULT_PAUSE, OllamaClient, is_limit
 from .chunker import take  # noqa: E402
@@ -140,6 +141,7 @@ class Responder:
                 ctx = self.context_fn(text) or ""
             except Exception:
                 ctx = ""
+        text = strip_credentials(text)                      # a key spoken or pasted aloud never reaches Claude
         msgs = self.history + [{"role": "user", "content": ctx + ((UNSURE_TAG + text) if unsure else text), "n": self._seq}]
         stream = getattr(self.client, "stream", None)
         if stream is None:                                  # SDK-style client without streaming support

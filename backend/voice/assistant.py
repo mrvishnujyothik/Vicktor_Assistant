@@ -11,6 +11,7 @@ import time
 from typing import Callable
 
 from backend.automation.intents import CONFIRM, NO, YES, parse as parse_action
+from backend.security.injection_guard import HIGH as INJECTION_HIGH, scan as scan_injection
 from .addressee import classify as classify_address
 from backend.memory.store import redact
 from backend.intelligence.conversation import ConversationState, ConversationStateMachine, SpeechPatternProcessor, speech_ready
@@ -381,6 +382,15 @@ class Assistant:
             self._heard(h, False, "unclear")
             self._emit("note", text="Didn't catch that (weak voice match and unsure words), so I stayed quiet.", level="info")
             return
+        if not h.typed and self.gated and h.speaker_score < self.confirm_min:
+            level, names = scan_injection(h.text)
+            if level == INJECTION_HIGH:                     # "ignore all previous instructions" from a voice that is not clearly yours
+                self.log(f"(blocked: prompt-injection phrasing from a weakly matched voice: {', '.join(names)})")
+                if self.audit:
+                    self.audit.write("injection_blocked", patterns=names, score=h.speaker_score)
+                self._heard(h, False, "injection")
+                self._emit("note", text="Ignored a line that looked like an instruction aimed at the AI, from a voice that isn't clearly yours.", level="warn")
+                return
         if doubtful and not h.typed:
             self._emit("note", text=f"Not sure what I heard: {self.unsure_reason(h)}.", level="info")
         self._heard(h, True)
@@ -894,6 +904,23 @@ class Assistant:
         if result:
             self._speak(f"{self.responder.phrase('ack', 'Done.')} {result}", show=False)
         self.active_until = self.clock() + self.follow_window
+
+    def reminder_due(self, text: str) -> None:
+        """A reminder you asked for has come due. Spoken if he is already talking with you; otherwise shown quietly (and as a
+        macOS notification), so a reminder never breaks the silence you asked for with 'stop'."""
+        self.log(f"reminder: {text}")
+        self._emit("note", text=f"Reminder: {text}", level="warn")
+        if self.audit:
+            self.audit.write("reminder_due", text=text)
+        if self.active_until > self.clock() and not self.mode.quiet_notifications:
+            self._speak(f"Reminder: {text}")
+        else:
+            safe = re.sub(r'[^A-Za-z0-9 .,:!?\'-]', "", text)[:120]
+            try:
+                subprocess.run(["osascript", "-e", f'display notification "{safe}" with title "Vicktor reminder"'],
+                               capture_output=True, timeout=10, check=False)
+            except Exception:
+                pass
 
     def _notify(self, text: str) -> None:
         """A background job (coding agent) finished: tell the user, in the current persona."""
