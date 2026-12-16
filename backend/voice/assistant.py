@@ -51,6 +51,9 @@ class Assistant:
         self.barge_confirm_s = float(am.config.get("barge_confirm_s", 0.3))
         self.repeats = RepeatGate(clock=clock)
         self._doubt = False
+        self.conv_accept = float(am.config.get("conversation_accept_score", 0.25))   # while talking to him, scores this high are you
+        self.unknown_below = float(am.config.get("speaker_uncertain_low", 0.30))   # the verifier's own 'clearly someone else' line
+        self.quiet_floor = float(am.config.get("conversation_min_dbfs", -60.0))
         self._last_text, self._last_text_t = "", -1e9
         self.unsure_below = float(am.config.get("unsure_below", 0.55))   # recogniser confidence under this -> ask, don't guess
         self.merge_s = float(am.config.get("merge_window_s", 1.0))
@@ -167,6 +170,8 @@ class Assistant:
             return False
 
     def _speech_started(self) -> None:
+        if hasattr(self.listener, "min_dbfs"):                      # hear quieter speech while you are talking to him
+            self.listener.min_dbfs = self.quiet_floor if self.clock() < self.active_until else -52.0
         # You started talking: drop whatever Vicktor was about to say or is saying (when he can hear you).
         # While he is only *thinking* (nothing audible yet), noise must never kill the pending answer: a TV or a
         # passer-by used to cancel it silently. A new command from you replaces it through the generation counter.
@@ -210,7 +215,10 @@ class Assistant:
     def handle(self, h: Heard) -> None:
         now = self.clock()
         in_conversation = now < self.active_until
-        if (not h.typed and not h.woke and not STRICT_STOP.match(re.sub(r"[^\w\s']", " ", h.text.lower()).strip())
+        owner_like = bool(h.speaker) or h.speaker_status in ("verified", "uncertain", "too_short") or \
+            (h.speaker_status == "unknown" and self.conv_accept <= h.speaker_score < self.unknown_below)
+        if (not h.typed and not h.woke and not (in_conversation and owner_like)       # mid-conversation, your words are never "junk"
+                and not STRICT_STOP.match(re.sub(r"[^\w\s']", " ", h.text.lower()).strip())
                 and (is_hallucination(h.text) or internally_repeated(h.text) or self.repeats.repeated(h.text))):
             return                                   # made-up phrase, a loop, or a TV repeating itself: not speech to us
         norm = re.sub(r"[^\w\s']", " ", (h.command if h.woke else h.text).lower()).strip()
@@ -224,8 +232,8 @@ class Assistant:
         if in_conversation:
             command = h.command if h.woke else h.text
         elif self.strict:
-            if h.woke and GREETING.match(h.text):
-                activating, command = True, h.command           # "Hello Vicktor" / "Hello Doom, ..." calls him
+            if h.woke and (GREETING.match(h.text) or owner_like):
+                activating, command = True, h.command           # "Hello Vicktor", or simply his name in your voice, calls him
             else:
                 self.log(f"heard (ignored, standing by): {h.text!r}")
                 self._heard(h, False, "standby")
@@ -236,6 +244,8 @@ class Assistant:
             self.log(f"heard (ignored): {h.text!r}")
             self._heard(h, False, "standby")
             return
+        if self.gated and h.speaker is None and (in_conversation or activating) and owner_like:
+            h.speaker = self.am.config.get("speaker_profile", "owner")   # you are talking to him: a borderline score is still you
         if self.gated and h.speaker is None and h.speaker_status == "uncertain" and (activating or now - self._last_verified < 20):
             h.speaker = self.am.config.get("speaker_profile", "owner")   # mid-conversation, borderline score: still you
         if h.speaker:

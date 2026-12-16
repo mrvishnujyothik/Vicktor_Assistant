@@ -2,6 +2,7 @@
 .env
 .pytest_cache/
 .venv
+.venv*
 .venv/
 __pycache__/
 apps/dashboard/dist/

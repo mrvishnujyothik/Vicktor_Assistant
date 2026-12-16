@@ -56,3 +56,7 @@ auto_improve: true            # gradual self-improvement from the problems you r
 auto_improve_min_feedback: 3  # act once this many problems are waiting...
 auto_improve_every_h: 24      # ...at most this often...
 auto_improve_idle_min: 10     # ...and only after you have been quiet this long
+
+# --- while you are talking to Vicktor/Doom nothing you say is dropped ---
+conversation_accept_score: 0.25   # in a conversation a voice-match this high counts as you (TV/strangers score ~0.0-0.2)
+conversation_min_dbfs: -60        # and quieter speech than usual is still transcribed

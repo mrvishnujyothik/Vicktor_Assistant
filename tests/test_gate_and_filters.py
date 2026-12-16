@@ -67,8 +67,9 @@ def test_borderline_score_can_call_him_but_a_stranger_cannot():
     b, spk2, _ = with_bus()
     b.gated = True
     b.handle(H("Hello Vicktor", None, "unknown"))                   # clearly someone else
-    b.handle(H("Hello Vicktor", None, "too_short"))
     assert b.active_until == 0 and spk2.said == []
+    b.handle(H("Hello Vicktor", None, "too_short"))                 # a short call that cannot be verified is still taken as you
+    assert b.active_until > 0
     b.handle(H("Hello Vicktor", None, "uncertain"))
     c, spk3, _ = with_bus()
     c.handle(H("stop")); c.handle(H("stop")); c.handle(H("stop"))   # repeated stops must never be filtered out

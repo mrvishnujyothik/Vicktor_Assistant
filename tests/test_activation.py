@@ -12,14 +12,29 @@ def strict(client=None, **cfg):
 def test_silent_until_called_with_hello():
     a, spk = strict(SlowClaude())
     assert a.active_until == 0.0                                     # silent from launch
-    for phrase in ("what time is it", "Vicktor what time is it", "Doom open Safari", "good morning everyone",
-                   "Vicktor", "stop"):
+    for phrase in ("what time is it", "good morning everyone", "open Safari", "stop"):
         a.handle(H(phrase))
     settle(a, spk)
-    assert spk.said == []                                            # nothing: not even a bare name without 'Hello'
+    assert spk.said == []                                            # nothing said to him by name: he stays silent
     a.handle(H("Hello Vicktor"))
-    assert spk.said[-1][1].startswith("At your service") or spk.said[-1][1]   # greets
+    assert spk.said[-1][1]                                           # greets
     assert a.active_until > 0
+
+
+def test_his_name_in_your_voice_also_calls_him_without_hello():
+    for phrase, who in (("Vicktor what time is it", "vicktor"), ("Doom, explain DNS.", "doom"), ("Vicktor", "vicktor")):
+        a, spk = strict(SlowClaude())
+        a.handle(H(phrase))
+        settle(a, spk)
+        assert a.active_until > 0 and spk.said and a.persona_key == who, phrase
+
+
+def test_a_clearly_different_voice_saying_his_name_does_not_call_him():
+    a, spk = strict(SlowClaude())
+    a.gated = True
+    a.handle(H("Vicktor what time is it", None, "unknown"))
+    settle(a, spk)
+    assert a.active_until == 0.0 and spk.said == []
 
 
 def test_hello_doom_wakes_doom_and_conversation_continues_without_wake_word():
@@ -50,8 +65,7 @@ def test_stop_is_silent_cancels_everything_and_needs_hello_to_resume():
     time.sleep(0.6)
     assert len(spk.said) == n                                        # the cancelled answer is never spoken; no "standing by" either
     a.handle(H("what time is it"))
-    a.handle(H("Vicktor what time is it"))
-    assert len(spk.said) == n                                        # still silent
+    assert len(spk.said) == n                                        # still silent: nobody called him
     a.handle(H("Hello Vicktor"))
     assert len(spk.said) == n + 1                                    # speaks again only after being called
 

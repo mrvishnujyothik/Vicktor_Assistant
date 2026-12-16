@@ -207,19 +207,20 @@ def test_smooth_switching_by_command_with_and_without_a_question():
     assert a.persona_key == "doom" and "Doom permits" in spk.said[-1][1]
 
 
-def test_borderline_voice_mid_conversation_is_accepted_but_not_cold():
+def test_borderline_voice_is_accepted_while_a_conversation_is_on_but_cannot_start_one_cold():
     a, spk = build(SlowClaude())
     a.gated = True
-    a.handle(H("Vicktor what time is it?"))                                 # verified -> remembers you
+    a.handle(H("Vicktor what time is it?"))                                 # verified: the conversation is on
     n = len(spk.said)
     a.handle(H("and the date?", None, "uncertain"))
     settle(a, spk)
     m = len(spk.said)
-    assert m > n                                                            # borderline score ok right after you spoke
+    assert m > n                                                            # a borderline score mid-conversation is still you
+    a.active_until = 0                                                      # conversation over (after "stop" or a long silence)
     a._last_verified = -1e9
     a.handle(H("and the date?", None, "uncertain"))
     settle(a, spk)
-    assert len(spk.said) == m                                               # but not when nothing verified you recently
+    assert len(spk.said) == m                                               # but a borderline voice cannot wake him cold
 
 
 def test_normalize_peak_lifts_quiet_speech_but_not_silence():
@@ -349,3 +350,56 @@ def test_other_voices_cannot_interrupt_but_the_owner_can():
     assert a._owner_speaking() is True
     Lis.seg.buf = [np.zeros(8000, np.float32)]             # under a second: cannot be verified, so no interruption
     assert a._owner_speaking() is False
+
+
+# ---- while you are talking to him, nothing you say is ignored ------------------------------------------
+def awake(**kw):
+    a, spk = build(SlowClaude(), **kw)
+    a.gated = True
+    a.active_until = a.clock() + 1e6                                         # a conversation is on
+    return a, spk
+
+
+def owner(text, score, status):
+    h = H(text, "owner" if status == "verified" else None, status)
+    h.speaker_score = score
+    return h
+
+
+@pytest.mark.parametrize("score,status", [(0.27, "unknown"), (0.29, "unknown"), (0.34, "uncertain"), (0.0, "too_short"), (0.6, "verified")])
+def test_in_conversation_your_borderline_or_short_voice_is_still_you(score, status):
+    a, spk = awake()
+    a.handle(owner("what time is it", score, status))
+    settle(a, spk)
+    assert spk.said, (score, status)
+
+
+def test_in_conversation_a_clearly_different_voice_is_still_refused():
+    a, spk = awake()
+    a.handle(owner("what time is it", 0.05, "unknown"))
+    settle(a, spk)
+    assert spk.said == []
+
+
+def test_in_conversation_repeating_yourself_or_saying_thanks_is_never_dropped():
+    a, spk = awake()
+    for _ in range(5):
+        a.handle(owner("what time is it", 0.5, "verified"))
+        a.repeats.__init__() if False else None
+    a.handle(owner("Thank you.", 0.5, "verified"))
+    settle(a, spk)
+    assert sum("It's" in t for _, t in spk.said) == 5 and any("pleasure" in t.lower() or "welcome" in t.lower() for _, t in spk.said)
+
+
+def test_quieter_speech_is_transcribed_while_a_conversation_is_on():
+    class Lis:
+        min_dbfs = -52.0
+        seg = type("S", (), {"active": False, "buf": []})()
+        verify = None
+    a, spk = awake()
+    a.listener = Lis()
+    a._speech_started()
+    assert a.listener.min_dbfs == -60.0
+    a.active_until = 0
+    a._speech_started()
+    assert a.listener.min_dbfs == -52.0
