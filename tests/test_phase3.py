@@ -9,7 +9,7 @@ from backend.intelligence.response_generator import Responder
 from backend.voice.assistant import Assistant
 from backend.voice.listener import Heard
 from backend.voice.text_to_speech import Speaker, split_sentences, synth
-from backend.voice.wake_word import match_persona, match_wake_word
+from backend.voice.wake_word import match_wake_word
 from tests.test_audio import CFG, EMEET, FakeSD, TR
 from backend.voice.audio_manager import AudioManager
 

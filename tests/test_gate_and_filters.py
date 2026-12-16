@@ -3,8 +3,7 @@ import numpy as np
 from backend.voice.noise_filter import RepeatGate, internally_repeated, is_hallucination, too_quiet
 from backend.voice.speech_to_text import WhisperSTT
 from backend.api.events import EventBus
-from tests.test_responsiveness import Spk, H, SlowClaude, build, settle
-from backend.voice.assistant import Assistant
+from tests.test_responsiveness import H, SlowClaude, build
 
 
 def with_bus(**cfg):

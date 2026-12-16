@@ -36,7 +36,7 @@ class TrainingStore:
             return []
 
     def _write(self, name: str, rows: List[Dict]) -> None:
-        self.dir.mkdir(parents=True, exist_ok=True)
+        self.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         p = self.dir / name
         p.write_text("".join(json.dumps(r) + "\n" for r in rows))
         try:

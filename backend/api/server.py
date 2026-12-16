@@ -48,6 +48,13 @@ class TextBody(BaseModel):
     text: str
 
 
+def _token_ok(given: Optional[str], expected: str) -> bool:
+    """Constant-time compare that cannot crash on non-ASCII input (compare_digest raises TypeError on it)."""
+    if not given:
+        return False
+    return secrets.compare_digest(given.encode("utf-8", "surrogatepass"), expected.encode("utf-8"))
+
+
 def _origin_ok(origin: Optional[str], host: Optional[str]) -> bool:
     if not origin:                       # non-browser clients (curl, tests) send no Origin
         return True
@@ -61,7 +68,7 @@ def create_app(bus: EventBus, controller: Controller, token: str, dist: Path = D
 
     def auth(x_vicktor_token: Optional[str] = Header(None), origin: Optional[str] = Header(None),
              host: Optional[str] = Header(None)) -> None:
-        if not (x_vicktor_token and secrets.compare_digest(x_vicktor_token, token)):
+        if not _token_ok(x_vicktor_token, token):
             raise HTTPException(401, "bad token")
         if not _origin_ok(origin, host):
             raise HTTPException(403, "bad origin")
@@ -108,7 +115,7 @@ def create_app(bus: EventBus, controller: Controller, token: str, dist: Path = D
     @app.websocket("/ws")
     async def ws(sock: WebSocket, token_q: Optional[str] = Query(None, alias="token")):
         await sock.accept()                  # accept first, so the page receives a real close code (not a bare 403)
-        if not (token_q and secrets.compare_digest(token_q, token)):
+        if not _token_ok(token_q, token):
             await sock.close(code=4401, reason="bad token")
             return
         if not _origin_ok(sock.headers.get("origin"), sock.headers.get("host")):

@@ -1,5 +1,4 @@
 """Strict activation: silent until 'Hello Vicktor' / 'Hello Doom'; a bare 'stop' silences everything again."""
-import threading
 import time
 
 from backend.automation.intents import parse

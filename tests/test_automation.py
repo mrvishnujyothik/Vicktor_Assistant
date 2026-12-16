@@ -1,7 +1,6 @@
 import datetime as dt
 import json
 import subprocess
-from pathlib import Path
 
 import pytest
 
@@ -290,7 +289,7 @@ def test_agent_runner_is_sandboxed_and_summarises(tmp_path, monkeypatch):
         def poll(self): return 0
     done = []
     r = AgentRunner(popen=P, runs_dir=tmp_path / "runs")
-    import threading, time
+    import time
     assert r.start("fix tests", tmp_path, done.append)
     for _ in range(100):
         if done: break

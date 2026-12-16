@@ -9,7 +9,7 @@ import tempfile
 import threading
 import wave
 from pathlib import Path
-from typing import Iterable, Iterator, Optional
+from typing import Iterable, Optional
 
 import numpy as np
 

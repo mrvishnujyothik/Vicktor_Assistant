@@ -7,7 +7,7 @@ import re
 import numpy as np
 import threading
 import time
-from typing import Callable, Optional
+from typing import Callable
 
 from backend.automation.intents import CONFIRM, NO, YES, parse as parse_action
 from .listener import Heard, Listener

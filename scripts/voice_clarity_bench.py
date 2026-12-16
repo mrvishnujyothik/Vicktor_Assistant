@@ -1,7 +1,9 @@
 """Objective voice-clarity check: transcribe each persona's speech with Whisper (optionally with added
 noise) and report word error rate. Usage: python scripts/voice_clarity_bench.py [SNR_dB, e.g. 6]
 Lower WER = clearer. Re-run after changing voices/effects."""
-import sys, re, time, numpy as np
+import sys
+import re
+import numpy as np
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend.voice import voice_effects as new

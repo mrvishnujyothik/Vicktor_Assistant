@@ -1,5 +1,4 @@
 import numpy as np
-import pytest
 
 from backend.voice.audio_manager import AudioManager
 from backend.voice.diagnostics import dbfs, make_tone, run_diagnostics

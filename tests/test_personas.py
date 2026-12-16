@@ -112,7 +112,7 @@ def f0(y, sr):
 
 @pytest.mark.skipif(shutil.which("say") is None, reason="needs macOS say")
 def test_real_voices_are_distinct_and_doom_is_deeper():
-    from backend.voice.text_to_speech import Speaker, _default_synth
+    from backend.voice.text_to_speech import Speaker
     sr = 22050
     am = AudioManager(dict(CFG, accent=False), FakeSD(EMEET), transports=TR)  # clear voices: compare depth
     sp = Speaker(am)

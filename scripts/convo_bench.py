@@ -16,7 +16,6 @@ import statistics
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import wave
 from pathlib import Path
@@ -132,7 +131,7 @@ def main():
     for i, (voice, line) in enumerate(turns, 1):
         audio = speak(voice, line)
         marks.clear(); QuietOut.first_write = None
-        persona = asst.persona_key
+        asst.persona_key
         t_end = time.time()                                   # the moment your speech ends (VAD adds endpointing on top)
         asst.listener.process_audio(audio)
         deadline = time.time() + 40

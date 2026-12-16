@@ -8,7 +8,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable
 
 from backend.voice.assistant_text import first_sentences  # small helper kept in its own module
 

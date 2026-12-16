@@ -7,7 +7,6 @@ import difflib
 import os
 import re
 import subprocess
-import time
 import urllib.parse
 from pathlib import Path
 from typing import Callable, Dict, List, Optional

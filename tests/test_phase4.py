@@ -7,12 +7,11 @@ from backend.security.secrets_manager import get_fernet
 from backend.voice.assistant import Assistant
 from backend.voice.audio_manager import AudioManager
 from backend.voice.listener import Heard
-from backend.voice.speaker_identity import (Profile, ProfileStore, SpeakerVerifier, Verdict, cosine, enroll)
+from backend.voice.speaker_identity import (Profile, ProfileStore, SpeakerVerifier, Verdict, enroll)
 from backend.voice.wake_word import match_wake_word
 from backend.intelligence.response_generator import Responder
 from tests.test_audio import CFG, EMEET, FakeSD, TR
 from tests.test_phase3 import NOW, Spk
-from tests.test_phase2 import say_to_array
 
 SR = 16000
 
@@ -97,7 +96,6 @@ def test_gate_blocks_unknown_stop_only_when_clearly_other_person():
 def test_real_models_separate_voices():
     """ECAPA on distinct synthetic voices: enrolled voice accepted on new text, others rejected."""
     from backend.voice.speaker_identity import SpeakerEncoder
-    from backend.voice.speech_to_text import WhisperSTT  # noqa: F401 (keeps import path honest)
     import subprocess, tempfile, wave
     def speak(voice, text):
         with tempfile.TemporaryDirectory() as d:

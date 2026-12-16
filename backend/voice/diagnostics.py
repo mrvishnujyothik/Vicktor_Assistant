@@ -1,7 +1,6 @@
 """Microphone level test, speaker tone test, and a full diagnostic report."""
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass, field
 from typing import List
 

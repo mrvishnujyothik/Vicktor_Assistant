@@ -7,7 +7,6 @@ path and cwd is not used, so this patch arranges exactly that for every subproce
 from __future__ import annotations
 
 import os
-import shlex
 import subprocess
 import sys
 

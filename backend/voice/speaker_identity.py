@@ -63,7 +63,7 @@ class ProfileStore:
         return self.root / f"{''.join(c for c in name if c.isalnum() or c in '-_')}.vprof"
 
     def save(self, p: Profile) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         buf = io.BytesIO()
         np.save(buf, p.embeddings.astype(np.float32))
         path = self._path(p.name)
