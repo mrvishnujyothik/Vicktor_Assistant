@@ -28,6 +28,8 @@ class Persona:
     # Accent voices tried in order of availability: (macOS voice, pbas, resample-pitch). A Russian voice
     # reading English text gives Russian-accented English. Falls back to `voice` if none is installed.
     accent_voices: tuple = ()
+    fallback_voice: Optional[str] = None  # used when `voice` is a Piper model that is not downloaded
+    fallback_pbas: Optional[int] = None
     phrases: Dict[str, str] = field(default_factory=dict)
 
 
@@ -49,9 +51,10 @@ VICKTOR = Persona(
     })
 
 DOOM = Persona(
-    key="doom", label="Doom", voice="Daniel", rate=158, pitch=1.0, effect="doom", pbas=40,
+    key="doom", label="Doom", voice="piper:en_GB-alan-medium", rate=150, pitch=0.84, effect="doom_natural",
     model="claude-opus-5-5", max_tokens=700,
-    accent_voices=(("Yuri", 40, 1.0), ("Milena", 30, 0.92)),
+    fallback_voice="Daniel", fallback_pbas=40,
+    accent_voices=(("Yuri", 40, 1.0), ("Milena", 30, 0.92)),   # robotic-ish; only used with accent: true
     system=("You are Doom, the enhanced mode of the user's voice assistant Vicktor. Replies are spoken aloud: "
             "plain sentences only, no markdown or lists. Be thorough and analytical: reason carefully, give "
             "the real answer with the key trade-offs, and take up to about six sentences when the question "

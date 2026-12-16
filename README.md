@@ -49,10 +49,12 @@ cp .env.example .env   # optional: add ANTHROPIC_API_KEY for open-ended answers
   (`claude-opus-5-5`), longer, more analytical answers, in-character wording.
 Say the name to pick one, or say "switch to Doom" / "switch to Vicktor". Follow-ups keep the current voice and
 the conversation context carries across switches. Preview both: `.venv/bin/python scripts/voice_demo.py`.
-Doom's Russian accent: Doom speaks through a Russian macOS voice reading English (Yuri if installed, else Milena),
-deepened and run through the Doom effect chain; with no Russian voice, or `accent: false`, it uses the clear British
-voice. For the best accent, install **Yuri** (System Settings -> Accessibility -> Spoken Content -> System Voice ->
-Manage Voices -> Russian). Accented English is harder to understand, especially in noise; `accent: false` is clearest.
+Doom's voice is a **neural** voice (Piper `en_GB-alan-medium`), deepened with natural-sounding pitch scaling and
+a warm, dry room — none of the metallic/octave/comb effects that make a voice robotic. Download it once with
+`scripts/get_piper_voice.sh` (~63 MB); without it Doom falls back to a macOS voice. A Russian-accented Doom is
+still available with `accent: true` (uses a Russian macOS voice; Yuri if installed, else Milena) but is more robotic.
+Tune by ear: `scripts/voice_tuner.py --variants`, then `--pick "C very deep"`, or `--apply deeper slower` (or run
+it with no arguments for an interactive prompt). Choices are saved in `config/voice_tuning.yaml`.
 
 Clarity: speech renders at 44.1 kHz; Doom is deepened with the synthesizer's own pitch control (no resampling) and
 both voices get a consonant-presence lift and light compression. Check it objectively with

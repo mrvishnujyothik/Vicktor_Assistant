@@ -149,16 +149,21 @@ def test_accent_voice_selection(monkeypatch):
     import backend.voice.text_to_speech as tts
     from backend.voice.text_to_speech import Speaker
     mk = lambda **c: Speaker(AudioManager(dict(CFG, **c), FakeSD(EMEET), transports=TR))
-    sp = mk(); sp.set_persona(DOOM)
+    monkeypatch.setattr("backend.voice.voice_tuning.load_tuning", lambda key, path=None: {})
+    sp = mk(accent=True); sp.set_persona(DOOM)
     monkeypatch.setattr(tts, "_VOICES", {"Daniel", "Milena"})
-    assert sp._pick() == ("Milena", 158, 30, 0.92)                  # only the female Russian voice installed
+    assert sp._pick() == ("Milena", 150, 30, 0.92)                  # only the female Russian voice installed
     monkeypatch.setattr(tts, "_VOICES", {"Daniel", "Milena", "Yuri"})
     assert sp._pick()[0] == "Yuri" and sp._fx()["pbas"] == 40       # male Russian voice preferred
     monkeypatch.setattr(tts, "_VOICES", {"Daniel"})
-    assert sp._pick()[0] == "Daniel"                                # none installed -> clear fallback
+    monkeypatch.setattr(tts, "piper_available", lambda n: True)
+    assert sp._pick()[0] == "piper:en_GB-alan-medium"               # none installed -> natural neural voice
+    monkeypatch.setattr(tts, "piper_available", lambda n: False)
+    assert sp._pick()[:3] == ("Daniel", 150, 40)                    # no model either -> system voice fallback
     monkeypatch.setattr(tts, "_VOICES", {"Daniel", "Yuri"})
+    monkeypatch.setattr(tts, "piper_available", lambda n: True)
     off = mk(accent=False); off.set_persona(DOOM)
-    assert off._pick()[0] == "Daniel"                               # accent switched off
+    assert off._pick()[0] == "piper:en_GB-alan-medium"              # accent switched off -> neural voice
     v = mk(); v.set_persona(VICKTOR)
     assert v._pick()[0] == "Daniel"                                 # Vicktor never uses the accent
 
@@ -173,3 +178,15 @@ def test_installed_voices_parses_both_listing_formats(monkeypatch):
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: type("R", (), {"stdout": out})())
     v = tts.installed_voices()
     assert {"Daniel", "Daniel (English (UK))", "Milena", "Bad News"} <= v
+
+
+def test_doom_natural_has_none_of_the_robotic_ingredients():
+    from backend.voice.voice_effects import EFFECTS, doom_natural
+    assert DOOM.effect == "doom_natural" and "doom_natural" in EFFECTS
+    sr = 44100
+    t = np.arange(sr) / sr
+    x = (0.3 * np.sin(2 * np.pi * 140 * t)).astype(np.float32)
+    y = doom_natural(x, sr, mask=0.45)            # the metallic-resonance knob must have no effect here
+    assert np.allclose(y, doom_natural(x, sr))
+    spec = np.abs(np.fft.rfft(y[: sr]))
+    assert spec[1000:].max() < 0.05 * spec.max()   # no added buzzy high-frequency junk

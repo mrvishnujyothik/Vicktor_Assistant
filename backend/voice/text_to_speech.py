@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import threading
 import wave
+from pathlib import Path
 from typing import Iterator, Optional
 
 import numpy as np
@@ -14,10 +15,10 @@ import numpy as np
 from .audio_manager import AudioManager
 
 
-def _default_synth(text, voice, rate, sr, effect=None, pitch=1.0, pbas=None):
+def _default_synth(text, voice, rate, sr, effect=None, pitch=1.0, pbas=None, params=None):
     if effect or pitch != 1.0 or pbas is not None:
         from .voice_effects import synth_with_effect
-        return synth_with_effect(text, voice, rate, sr, effect, pitch, pbas)
+        return synth_with_effect(text, voice, rate, sr, effect, pitch, pbas, params)
     return synth(text, voice, rate, sr)
 
 _VOICES: Optional[set] = None
@@ -48,8 +49,32 @@ def split_sentences(text: str) -> list:
     return [s.strip() for s in _SENT.split(text.strip()) if s.strip()]
 
 
+PIPER_DIR = Path(__file__).resolve().parents[2] / "data" / "models" / "piper"
+_PIPER: dict = {}
+
+
+def piper_available(name: str) -> bool:
+    return (PIPER_DIR / f"{name}.onnx").exists()
+
+
+def synth_piper(text: str, name: str, rate: int = 160, sr: int = 44100) -> np.ndarray:
+    """Neural TTS (Piper). Far less robotic than `say`; rate maps to length_scale (160 wpm = 1.0)."""
+    from piper import PiperVoice, SynthesisConfig
+    if name not in _PIPER:
+        _PIPER[name] = PiperVoice.load(str(PIPER_DIR / f"{name}.onnx"))
+    v = _PIPER[name]
+    chunks = list(v.synthesize(text, SynthesisConfig(length_scale=160.0 / max(60, rate))))
+    y = np.concatenate([c.audio_float_array for c in chunks]).astype(np.float32) if chunks else np.zeros(1, np.float32)
+    src = chunks[0].sample_rate if chunks else v.config.sample_rate
+    if src != sr:  # 2x upsample of a band-limited signal: linear interp is fine for speech here
+        y = np.interp(np.linspace(0, len(y) - 1, int(len(y) * sr / src)), np.arange(len(y)), y).astype(np.float32)
+    return y
+
+
 def synth(text: str, voice: Optional[str] = None, rate: int = 185, sr: int = 22050) -> np.ndarray:
-    """Render text to float32 mono samples with macOS `say`."""
+    """Render text to float32 mono samples: `piper:<model>` voices use Piper, anything else macOS `say`."""
+    if voice and voice.startswith("piper:"):
+        return synth_piper(text, voice[6:], rate, sr)
     fd, path = tempfile.mkstemp(suffix=".wav")
     os.close(fd)
     try:
@@ -78,16 +103,31 @@ class Speaker:
         self.persona = persona
 
     def _pick(self):
-        """-> (voice, rate, pbas, pitch) for the active persona, honouring the accent option."""
+        """-> (voice, rate, pbas, pitch) for the active persona: accent option + your saved tuning."""
+        from .voice_tuning import load_tuning
         c, p = self.am.config, self.persona
         if p is None:
             return c.get("tts_voice"), int(c.get("tts_rate_wpm", 185)), None, 1.0
-        if p.accent_voices and c.get("accent", True):
-            have = installed_voices()
-            for name, pbas, pitch in p.accent_voices:
+        t = load_tuning(p.key)
+        voice, rate, pbas, pitch = p.voice, p.rate, p.pbas, p.pitch
+        if voice and voice.startswith("piper:") and not piper_available(voice[6:]):
+            voice, pbas = p.fallback_voice or "Daniel", p.fallback_pbas
+            pitch = 1.0 if p.fallback_pbas is not None else pitch
+        have = installed_voices()
+        want = t.get("voice")
+        if want and want in have:                                    # explicit voice from the tuner
+            voice = want
+            for name, pb, pt in p.accent_voices:
+                if name == want:
+                    pbas, pitch = pb, pt
+        elif p.accent_voices and c.get("accent", False):
+            for name, pb, pt in p.accent_voices:
                 if name in have:
-                    return name, p.rate, pbas, pitch
-        return p.voice, p.rate, p.pbas, p.pitch
+                    voice, pbas, pitch = name, pb, pt
+                    break
+        rate = int(t.get("rate", rate))
+        pitch = max(0.7, min(1.2, pitch * float(t.get("pitch_mult", 1.0))))
+        return voice, rate, pbas, pitch
 
     def _voice(self):
         voice, rate, _, _ = self._pick()
@@ -103,6 +143,11 @@ class Speaker:
         out = {"effect": effect, "pitch": pitch}
         if pbas is not None:
             out["pbas"] = pbas
+        if p is not None:
+            from .voice_tuning import fx_params
+            fp = fx_params(p.key)
+            if fp:
+                out["params"] = fp
         return out if (effect or pitch != 1.0 or pbas is not None) else {}
 
     @property

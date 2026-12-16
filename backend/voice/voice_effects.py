@@ -52,27 +52,44 @@ def _finish(y: np.ndarray, sr: int, tail_s: float) -> np.ndarray:
     return (0.9 * y / (np.abs(y).max() + 1e-9)).astype(np.float32)
 
 
-def doom(x: np.ndarray, sr: int) -> np.ndarray:
+def doom(x: np.ndarray, sr: int, sub: float = 0.22, mask: float = 0.10, reverb: float = 1.0,
+         presence_amt: float = 0.6, **_) -> np.ndarray:
     """Heavier, armoured voice that stays intelligible: the speech itself is left untouched
-    (no resampling, no heavy comb/clipping); weight and menace are layered *under* it."""
-    sub = resample(lowpass(x, sr, 350), 2.0)[: len(x)]            # octave-down chest layer
-    sub = np.pad(sub, (0, len(x) - len(sub)))
-    y = presence(x, sr, 0.6) + 0.22 * sub
-    mask = np.zeros_like(y)                                        # faint metallic helmet resonance
+    (no heavy comb/clipping); weight and menace are layered *under* it.
+    sub = chest weight, mask = metallic helmet resonance, reverb = hall size (1.0 = default),
+    presence_amt = consonant clarity."""
+    low = resample(lowpass(x, sr, 350), 2.0)[: len(x)]            # octave-down chest layer
+    low = np.pad(low, (0, len(x) - len(low)))
+    y = presence(x, sr, presence_amt) + sub * low
+    m = np.zeros_like(y)
     d = max(1, int(sr * 0.0045))
-    mask[d:] = 0.10 * y[:-d]
-    y = y + mask
+    m[d:] = mask * y[:-d]
+    y = y + m
     out = y.copy()
-    for ms, g in ((55, 0.09), (110, 0.05)):                        # short, dry hall - not a cathedral
+    for ms, g in ((55, 0.09), (110, 0.05), (190, 0.03), (300, 0.02)):
         d = int(sr * ms / 1000)
-        out[d:] += g * y[:-d]
-    return _finish(compress(out, sr, 0.3, 3.0), sr, 0.25)
+        out[d:] += reverb * g * y[:-d]
+    return _finish(compress(out, sr, 0.3, 3.0), sr, 0.10 + 0.15 * reverb)
 
 
-EFFECTS = {"doom": doom}
+def doom_natural(x: np.ndarray, sr: int, sub: float = 0.35, reverb: float = 1.0,
+                 presence_amt: float = 0.4, **_) -> np.ndarray:
+    """Deep and *natural*: no octave layer, no comb/metal resonance, no heavy saturation - the things that
+    make a voice sound robotic. Just chest warmth (120-350 Hz), a little consonant presence, a short
+    dark room and gentle levelling. `sub` here is warmth amount."""
+    warm = lowpass(x, sr, 350) - lowpass(x, sr, 110)
+    y = presence(x, sr, presence_amt) + sub * warm
+    out = y.copy()
+    for ms, g in ((38, 0.07), (83, 0.05), (140, 0.035), (230, 0.02)):
+        d = int(sr * ms / 1000)
+        out[d:] += reverb * g * lowpass(y, sr, 3500)[:-d]      # dark tail, keeps consonants clean
+    return _finish(compress(out, sr, 0.35, 2.2), sr, 0.08 + 0.17 * reverb)
 
 
-def synth_with_effect(text, voice, rate, sr, effect=None, pitch=1.0, pbas=None):
+EFFECTS = {"doom": doom, "doom_natural": doom_natural}
+
+
+def synth_with_effect(text, voice, rate, sr, effect=None, pitch=1.0, pbas=None, params=None):
     """Render with macOS `say`, then apply an effect chain.
     Prefer `pbas` (the synthesizer's own base pitch, no resampling, so no artefacts) to deepen a voice;
     `pitch` (<1) is the legacy resampling method and costs clarity."""
@@ -83,10 +100,10 @@ def synth_with_effect(text, voice, rate, sr, effect=None, pitch=1.0, pbas=None):
     y = synth(text, voice, int(rate / pitch), sr)
     if pitch != 1.0:
         y = resample(y, 1.0 / pitch)
-    return EFFECTS[effect](y, sr) if effect else y
+    return EFFECTS[effect](y, sr, **(params or {})) if effect else y
 
 
-def jarvis(x: np.ndarray, sr: int) -> np.ndarray:
+def jarvis(x: np.ndarray, sr: int, **_) -> np.ndarray:
     """Clean 'AI butler' polish: crisp consonants, even level, a hint of room. Nothing that smears words."""
     y = presence(x, sr, 0.35)
     out = y.copy()
