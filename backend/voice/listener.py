@@ -10,6 +10,7 @@ from typing import Callable, Optional
 import numpy as np
 
 from .noise_filter import too_quiet
+from .speech_to_text import audio_stats
 
 from .audio_manager import AudioManager
 from .vad import FRAME, SR, Segmenter
@@ -30,6 +31,12 @@ class Heard:
     persona: Optional[str] = None      # which wake name was used (match fn may return a 3rd item)
     stt_conf: float = 1.0              # how sure the recogniser was of the words (typed text is always 1.0)
     feats: Optional[dict] = None       # loudness / pitch movement / speaking rate of this utterance (for the mood hint)
+    utt_id: str = ""                   # every spoken turn has its own id; typed ones are "t<n>"
+    audio: Optional[dict] = None       # what the mic delivered: seconds, rms_dbfs, peak, clipped
+    quality: str = "ok"                # ok | low | rejected  (from the transcription check)
+    reasons: tuple = ()                # why parts of the clip were thrown away
+    models_agree: Optional[bool] = None
+    t_end: float = 0.0                 # wall-clock time the speech ended (utterance timeline)
 
 
 class Listener:
@@ -47,19 +54,40 @@ class Listener:
         self.muted = muted or (lambda: False)  # lets later phases mute while TTS plays
         self._q: "queue.Queue[np.ndarray]" = queue.Queue(maxsize=200)
         self._stop = False
+        self._utt = 0                               # utterance counter: every turn gets one id, and nothing from an older turn can join it
+        self.dropped_frames = 0                     # audio frames lost because transcription fell behind (should stay 0)
+        self.on_utterance: Optional[Callable[[dict], None]] = None   # diagnostics: one dict per utterance, accepted or rejected
+        self.stats = {"heard": 0, "rejected": 0, "low": 0}
 
     def process_audio(self, audio: np.ndarray) -> None:
         """Run an utterance through STT + wake matching (also used by tests)."""
         t0 = time.time()
+        self._utt += 1
+        uid = f"u{self._utt}"
+        t_end = time.time()
+        stats = audio_stats(audio)
+        info = {"id": uid, "audio": stats, "t_end": t_end}
         if too_quiet(audio, self.min_dbfs):
+            self._report({**info, "outcome": "ignored", "reason": f"too quiet ({stats['rms_dbfs']} dBFS)"})
             return  # far-away murmur / room tone: not worth transcribing
         tr = self.stt.transcribe(audio)
-        if not tr.text.strip(" ."):
-            return  # VAD false-trigger on noise: nothing was said
+        quality = getattr(tr, "quality", "ok")
+        info.update(stt_seconds=round(tr.seconds, 2), confidence=getattr(tr, "confidence", 1.0), quality=quality,
+                    reasons=list(getattr(tr, "reasons", ())), models_agree=getattr(tr, "models_agree", None),
+                    language=getattr(tr, "language", ""), no_speech=getattr(tr, "no_speech", 0.0))
+        if quality == "rejected" or not tr.text.strip(" ."):
+            self.stats["rejected"] += 1
+            self._report({**info, "outcome": "rejected", "reason": "; ".join(info["reasons"]) or "no speech in the audio", "text": ""})
+            return  # VAD false-trigger on noise: nothing was said, so nothing is invented
         m = self.match(tr.text)
         h = Heard(tr.text, m is not None, m[0] if m else "", m[1] if m else 0.0,
                   tr.seconds, time.time() - t0, persona=m[2] if m and len(m) > 2 else None,
-                  stt_conf=getattr(tr, "confidence", 1.0))
+                  stt_conf=getattr(tr, "confidence", 1.0), utt_id=uid, audio=stats, quality=quality,
+                  reasons=tuple(info["reasons"]), models_agree=info["models_agree"], t_end=t_end)
+        self.stats["heard"] += 1
+        if quality == "low":
+            self.stats["low"] += 1
+            h.stt_conf = min(h.stt_conf, 0.3)                  # two models disagreed and neither is sure: he asks, he does not guess
         try:
             from backend.intelligence.mood import audio_features
             h.feats = audio_features(audio, len(tr.text.split()))
@@ -68,7 +96,16 @@ class Listener:
         if self.verify is not None:
             v = self.verify(audio)
             h.speaker, h.speaker_score, h.speaker_status = v.speaker, round(v.score, 2), v.status
+        self._report({**info, "outcome": "heard", "text": tr.text, "latency_s": round(time.time() - t0, 2),
+                      "speaker": h.speaker, "speaker_score": h.speaker_score})
         self.on_heard(h)
+
+    def _report(self, info: dict) -> None:
+        if self.on_utterance is not None:
+            try:
+                self.on_utterance({**info, "dropped_frames": self.dropped_frames, "stats": dict(self.stats)})
+            except Exception:
+                pass
 
     def stop(self) -> None:
         self._stop = True
@@ -110,7 +147,7 @@ class Listener:
             try:
                 self._q.put_nowait(indata[:, 0].copy())
             except queue.Full:
-                pass  # drop rather than block the audio thread
+                self.dropped_frames += 1       # drop rather than block the audio thread, but count it so it is visible
 
         with self.am._sd.InputStream(device=dev.index, samplerate=SR, channels=1,
                                      blocksize=FRAME, dtype="float32", callback=cb):

@@ -88,6 +88,7 @@ class Assistant:
                                  seg_kwargs={"end_silence_ms": int(am.config.get("end_silence_ms", 450)),
                                              "start_frames": int(am.config.get("start_frames", 2)),
                                              "max_utterance_s": float(am.config.get("max_utterance_s", 45))})
+        self.listener.on_utterance = self._utterance
         self.gated = verifier is not None
         if hasattr(speaker, "on_speaking"):
             speaker.on_speaking = self._speaking_changed
@@ -115,6 +116,8 @@ class Assistant:
             responder.context_fn = self._context
         if hasattr(responder, "on_brain"):
             responder.on_brain = self._brain_status
+        if hasattr(responder, "on_backup"):
+            responder.on_backup = self._backup_status
         self._brain_ok = True
         self.pending = None            # (Action, expires_at) awaiting a spoken yes/no
         self._last_denied = -1e9
@@ -128,9 +131,15 @@ class Assistant:
         if self.bus is not None:
             self.bus.emit(type, **data)
 
+    def _utterance(self, info: dict) -> None:
+        """Every utterance the microphone produced, with what the recogniser made of it: the live accuracy diagnostics."""
+        if self.metrics is not None and info.get("outcome") == "heard" and info.get("latency_s") is not None:
+            self.metrics.record("stt", float(info.get("stt_seconds", 0.0)))
+        self._emit("utterance", value={k: v for k, v in info.items() if k != "text"} | {"text": redact(info.get("text", ""))})
+
     def _heard(self, h: Heard, accepted: bool, reason: str = "") -> None:
         self._emit("heard", text=redact(h.text), woke=h.woke, speaker=h.speaker, score=h.speaker_score, status=h.speaker_status,
-                   accepted=accepted, reason=reason, typed=h.typed, persona=h.persona)
+                   accepted=accepted, reason=reason, typed=h.typed, persona=h.persona, utt=h.utt_id, quality=h.quality)
 
     def _state(self, value: str) -> None:
         self._emit("state", value=value)
@@ -598,6 +607,16 @@ class Assistant:
             out += ACTION_NOTE
         return out
 
+    def _backup_status(self, active: bool, detail: str) -> None:
+        """Claude's allowance ran out (or came back): say so on screen, in the history panel and in the brain badge."""
+        text = (f"Claude is limited right now: answering with {detail or 'a backup'} (not Claude) until it renews." if active
+                else "Claude is available again.")
+        self.log(text)
+        self._emit("note", text=text, level="warn" if active else "info")
+        self._emit("brain", value={"ok": not active or detail == "lighter Claude model", "detail": f"backup: {detail}" if active else ""})
+        if self.metrics is not None:
+            self.metrics.event("error" if active else "recovery", text)
+
     def _brain_status(self, ok: bool, detail: str) -> None:
         if ok == self._brain_ok:
             return
@@ -686,11 +705,10 @@ class Assistant:
         if self.usage is not None:                              # Claude gets text only; count it, and honour the daily cap you set
             if not self.usage.allowed("claude"):
                 self.log("(daily Claude limit reached)")
-                self._inflight = False
-                self._speak("I've reached the daily Claude limit you set, so I can only do local commands until tomorrow.")
-                return
-            self.usage.record("claude", "requests", 1, cloud=True)
-            self._emit("privacy", value=self.privacy_fn() if self.privacy_fn else {"usage": self.usage.summary()})
+                self.responder.skip_claude_next = True          # the local backup answers, or he says why he cannot
+            else:
+                self.usage.record("claude", "requests", 1, cloud=True)
+                self._emit("privacy", value=self.privacy_fn() if self.privacy_fn else {"usage": self.usage.summary()})
         if unsure and hasattr(self.responder, "unsure_next"):
             self.responder.unsure_next = True                   # Claude is told to ask 'Did you mean…?' rather than guess
         routed: list = []

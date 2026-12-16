@@ -56,6 +56,8 @@ VICKTOR = Persona(
         "cancelled": "Understood{a}. I won't.",
         "unknown": "I'm afraid I can't do that yet{a}.",
         "denied": "I don't recognise that voice, so I won't act on it.",
+        "limit": "Claude's allowance is used up{a}. I shall carry on with my local backup brain until it renews. It is smaller, so do keep things simple.",
+        "capped": "The daily Claude limit you set has been reached{a}. My local backup brain will answer until tomorrow.",
     })
 
 DOOM = Persona(
@@ -88,6 +90,8 @@ DOOM = Persona(
         "cancelled": "As you wish{a}. Doom stands down.",
         "unknown": "Even Doom has limits{a}. That is beyond me for now.",
         "denied": "Doom does not recognise that voice. It is not obeyed.",
+        "limit": "Even Doom's reach is rationed{a}. Claude's allowance is spent, so a lesser local mind answers until it renews.",
+        "capped": "The limit you set on Claude is reached{a}. A lesser local mind answers until tomorrow.",
     })
 
 from .conversation import STYLE_NOTE  # noqa: E402

@@ -19,7 +19,8 @@ block_ms: 30
 # Voices are per persona (backend/intelligence/personas.py). Say "Vicktor, ..." for the Jarvis-style
 # butler voice, "Doom, ..." for the enhanced assistant with the Doom voice, or "switch to Doom".
 default_persona: vicktor     # vicktor | doom
-address_as: "Master Vishnu"   # how both assistants address you
+address_as: "Master Vishnu"   # your title: used for the first greeting and now and then, not in every reply
+address_every: 10             # at most once per this many replies
 accent: false                # true = Doom uses a Russian macOS voice (accented, but more robotic); false = natural neural voice
 doom_model: null             # null = claude-opus-5-5; Vicktor uses claude_model below
 # Fallback voice when no persona is active:
@@ -68,3 +69,7 @@ providers:
   allow_cloud: false             # a provider flagged cloud is never built unless this is true (and the dashboard then says so)
   limits:                        # per-day caps; 0 = unlimited. "claude" counts requests (text only) to Claude.
     claude: 0
+
+# If Claude's allowance runs out, keep answering from a small local model (Ollama) instead of going silent. It says so out loud and on screen.
+backup_brain: ollama           # ollama | off
+backup_model: qwen3.5:2b       # must already be pulled in Ollama (`ollama list`); nothing is downloaded automatically

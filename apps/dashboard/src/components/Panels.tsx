@@ -128,6 +128,24 @@ export function Panels({ view, onPick }: { view: ViewState; onPick: (t: string) 
         )}
       </section>
       <section className="card">
+        <h3>Speech accuracy</h3>
+        {off || !view.utterance ? <p className="muted">{off ? "Unknown — not connected" : "Nothing heard yet"}</p> : (() => {
+          const u = view.utterance;
+          const a = u.audio;
+          return (
+            <dl>
+              <dt>Utterance</dt><dd>{u.id} · {u.outcome}{u.reason ? ` (${u.reason})` : ""}</dd>
+              {u.text ? (<><dt>Heard</dt><dd>“{u.text}”</dd></>) : null}
+              {a && (<><dt>Audio</dt><dd>{a.seconds}s · {a.rms_dbfs} dBFS · peak {a.peak}{a.clipped > 0 ? ` · clipped ${(a.clipped * 100).toFixed(1)}%` : ""}</dd></>)}
+              {u.confidence !== undefined && (<><dt>Confidence</dt><dd>{Math.round(u.confidence * 100)}%{u.quality === "low" ? " — unsure, will ask" : ""}{u.models_agree === false ? " · models disagreed" : ""}</dd></>)}
+              {u.stt_seconds !== undefined && (<><dt>Transcribed in</dt><dd>{u.stt_seconds}s{u.language ? ` · ${u.language}` : ""}</dd></>)}
+              {u.stats && (<><dt>Since start</dt><dd>{u.stats.heard} heard · {u.stats.rejected} rejected as not speech · {u.stats.low} unsure</dd></>)}
+              <dt>Dropped audio</dt><dd>{u.dropped_frames ?? 0} frames</dd>
+            </dl>
+          );
+        })()}
+      </section>
+      <section className="card">
         <h3>Privacy &amp; usage</h3>
         {off || !view.privacy ? <p className="muted">Unknown — not connected</p> : (() => {
           const p = view.privacy, u = p.usage?.providers?.claude, lim = p.usage?.limits?.claude;

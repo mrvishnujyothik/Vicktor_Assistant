@@ -12,6 +12,8 @@ from typing import Callable, Dict, List, Optional
 from .personas import BASE_SYSTEM, PERSONAS, Persona
 
 SYSTEM = BASE_SYSTEM
+from .address import AddressPolicy
+from .backup_brain import DEFAULT_PAUSE, OllamaClient, is_limit
 from .chunker import take  # noqa: E402
 
 _SENT_END = re.compile(r"[.!?]+[\"')\]]*\s+")   # sentence boundary followed by whitespace
@@ -37,10 +39,12 @@ UNSURE_TAG = "[The speech recogniser was unsure about this message and may have 
 class Responder:
     def __init__(self, model: str = "claude-haiku-5-5", client=None, now: Callable = dt.datetime.now,
                  persona: Optional[str] = None, persona_models: Optional[Dict[str, str]] = None,
-                 address_as: Optional[str] = None, brain: str = "auto", persistent: bool = False, training=None):
+                 address_as: Optional[str] = None, brain: str = "auto", persistent: bool = False, training=None,
+                 address_every: int = 10):
         self.model, self.now = model, now
         self.persona_models = persona_models or {}
         self.address_as = address_as
+        self.address = AddressPolicy(address_as, every=address_every)
         self.training = training
         self.persona: Optional[Persona] = PERSONAS.get(persona or "")
         self.history: List[dict] = []  # shared across personas so follow-ups survive a switch
@@ -51,6 +55,16 @@ class Responder:
         self._seq = 0                  # every history message gets a number, so a warm Claude process knows what it has seen
         self.client = client
         self.brain_name = "injected" if client is not None else "none"
+        # backup when Claude is limited: lighter Claude model first, then a small local model (announced, never passed off as Claude)
+        self.backup = None
+        self.backup_name = ""
+        self.limited_until = 0.0
+        self.skip_claude_next = False                   # the assistant's own daily cap: use the backup (or say so) for this one
+        self.on_backup: Optional[Callable[[bool, str], None]] = None     # (active, detail) for the dashboard
+        self._backup_on = False
+        self.clock_time = time.time
+        self._local_turn = False
+        self._own_phrase = ""
         if self.client is None and brain in ("auto", "cli") and shutil.which("claude"):
             from .claude_cli import ClaudeCodeClient      # uses your Claude subscription, no API credits
             self.client, self.brain_name = ClaudeCodeClient(persistent=persistent), "Claude subscription (Claude Code CLI)"
@@ -67,8 +81,7 @@ class Responder:
 
     def phrase(self, key: str, default: str, **kw) -> str:
         p = self.persona
-        a = f", {self.address_as}" if self.address_as else ""     # {a} = ", Master Vishnu" (or nothing)
-        kw.setdefault("a", a)
+        kw.setdefault("a", self.address.for_phrase(key))       # {a} = ", Master Vishnu" now and then, usually nothing
         return (p.phrases[key] if p and key in p.phrases else default).format(**kw)
 
     def local(self, text: str) -> Optional[str]:
@@ -91,18 +104,29 @@ class Responder:
         return None
 
     def reply(self, text: str) -> str:
+        self.address.new_reply()
         ans = self.local(text)
         if ans is None:
-            ans = self._claude(text) if self.client else self.phrase(
+            ans = self.address.clean(self._claude(text)) if self.client else self.phrase(
                 "nokey", "I heard you, but I can only answer basic questions until a Claude API key is set up.")
         self._remember(text, ans)
         return ans
 
     def reply_stream(self, text: str):
+        """The streamed answer, with the user's title kept to the rare moments where it sounds natural (see AddressPolicy).
+        Canned phrases already decided that when they were built; sentences from Claude or the backup are checked here."""
+        self.address.new_reply()
+        self._local_turn = False
+        self._own_phrase = ""
+        for sent in self._reply_stream_raw(text):
+            yield sent if (self._local_turn or sent == self._own_phrase) else self.address.clean(sent)
+
+    def _reply_stream_raw(self, text: str):
         """Yield the answer one sentence at a time. Local answers come out whole and instantly; Claude answers
         stream, so the first sentence can be spoken ~1 s after you stop talking. History is kept either way."""
         ans = self.local(text)
         if ans is not None or not self.client:
+            self._local_turn = True
             full = ans if ans is not None else self.phrase(
                 "nokey", "I heard you, but I can only answer basic questions until a Claude API key is set up.")
             self._remember(text, full)
@@ -124,7 +148,23 @@ class Responder:
             yield full
             return
         buf, full, first = "", "", True
-        for attempt in (1, 2):                              # one safe retry, only if nothing has been spoken yet
+        paused = self.clock_time() < self.limited_until or self.skip_claude_next
+        capped, self.skip_claude_next = self.skip_claude_next, False
+        if paused and self.backup is not None and self.backup.available():
+            for sent in self._backup_stream(msgs, system, cap=capped):       # Claude is resting: go straight to the backup
+                full += sent + " "
+                yield sent
+            self._remember(text, full.strip())
+            return
+        if paused and (capped or self.clock_time() < self.limited_until) and self.backup is None:
+            self._local_turn = True
+            msg = self._unavailable(capped)
+            self._remember(text, msg)
+            yield msg
+            return
+        lite_tried, attempt = False, 0
+        while attempt < 3:
+            attempt += 1
             try:
                 for delta in stream(model=model, system=system, messages=msgs):
                     buf += delta
@@ -141,29 +181,94 @@ class Responder:
                     yield buf.strip()
                 if self.on_brain:
                     self.on_brain(True, "")
+                if self._backup_on:
+                    self._backup_on = False
+                    if self.on_backup:
+                        self.on_backup(False, "Claude is available again")
                 break
             except GeneratorExit:                           # user interrupted: keep what was said
                 self._remember(text, full.strip() or "(interrupted)")
                 raise
             except Exception as e:
-                if attempt == 1 and not full and not buf:
+                limited = is_limit(e)
+                if limited:
+                    self.limited_until = self.clock_time() + (getattr(e, "retry_after", None) or DEFAULT_PAUSE)
+                nothing_said = not full and not buf
+                if limited and nothing_said and model != self.model and not lite_tried:
+                    lite_tried, model = True, self.model    # Doom's big model is out of allowance: Claude's lighter model, still Claude
+                    self.limited_until = 0.0                # only the big model is known to be limited
+                    if self.on_backup:
+                        self.on_backup(True, "lighter Claude model")
+                    continue
+                if limited and nothing_said and self.backup is not None and self.backup.available():
+                    for sent in self._backup_stream(msgs, system):
+                        full += sent + " "
+                        yield sent
+                    if self.on_brain:
+                        self.on_brain(False, "usage limit")
+                    break
+                if attempt == 1 and nothing_said and not limited:
                     time.sleep(0.4)
                     continue
                 if self.on_brain:
-                    self.on_brain(False, type(e).__name__)
-                err = ("I can't reach Claude right now, so I can't answer that properly. Your conversation is kept, "
-                       "and I'll try again when you ask.")
+                    self.on_brain(False, "usage limit" if limited else type(e).__name__)
+                err = self._unavailable(False, limited)
                 full += err
                 yield err
                 break
         self._remember(text, full.strip())
+
+    def _unavailable(self, capped: bool, limited: bool = True) -> str:
+        if capped:
+            return "I've reached the daily Claude limit you set, so I can only do local commands until tomorrow."
+        if limited:
+            mins = max(1, int((self.limited_until - self.clock_time()) / 60))
+            return (f"Claude's usage limit has been reached, so I can't answer that properly. Mac commands still work. "
+                    f"I'll try Claude again in about {mins} minutes.")
+        return ("I can't reach Claude right now, so I can't answer that properly. Your conversation is kept, "
+                "and I'll try again when you ask.")
+
+    def _backup_stream(self, msgs, system, cap: bool = False):
+        """Answer from the local backup model, saying first (once per episode) that it is the backup, not Claude."""
+        warm = getattr(self.backup, "warm", None)
+        if warm and not self._backup_on:
+            warm()                                          # loads while the announcement is spoken
+        if not self._backup_on:
+            self._backup_on = True
+            if self.on_backup:
+                self.on_backup(True, self.backup_name)
+            self._own_phrase = self.phrase("capped" if cap else "limit",
+                              ("The daily Claude limit you set is reached{a}, so my local backup brain is answering. It's smaller, so keep it simple."
+                               if cap else "Claude's allowance is used up{a}, so I'll answer from my local backup brain until it renews. "
+                                           "It's smaller, so keep it simple."))
+            yield self._own_phrase
+        buf, first = "", True
+        for delta in self.backup.stream(self.backup_name, system + " You are the local backup assistant: keep answers to one or two short sentences.", msgs):
+            buf += delta
+            while True:
+                got = take(buf, first)
+                if got is None:
+                    break
+                sent, buf = got
+                first = False
+                yield sent
+        if buf.strip():
+            yield buf.strip()
+
+    def use_backup(self, client=None, model: str = "qwen3.5:2b") -> bool:
+        """Enable the local backup brain if Ollama has the model. Returns whether it is usable now."""
+        self.backup = client or OllamaClient(model)
+        self.backup_name = model
+        return bool(self.backup.available())
 
     def _spec(self, p):
         """(model, system prompt) for a persona: also what a warm Claude process is keyed on."""
         model = (self.persona_models.get(p.key) if p else None) or (p.model if p and p.model else self.model)
         system = p.system if p else SYSTEM
         if self.address_as:
-            system += f" Address the user as '{self.address_as}'."
+            system += (f" The user's title is '{self.address_as}'. Do not use it in ordinary replies: leave it out of almost every "
+                       f"answer, and never put it at the start or end of a sentence by habit. Only the first greeting of a "
+                       f"conversation, or a moment that is formal or emotional, calls for it. Do not repeat it within a few replies.")
         system += SPEECH_NOTE
         if self.training is not None:
             system += self.training.prompt_block()
@@ -182,16 +287,17 @@ class Responder:
         self.history = self.history[-self.history_limit:]
 
     def cancel(self) -> None:
-        c = getattr(self.client, "cancel", None)
-        if c:
-            c()
+        for client in (self.client, self.backup):
+            c = getattr(client, "cancel", None)
+            if c:
+                c()
 
     def _claude(self, text: str) -> str:
         p = self.persona
         model = (self.persona_models.get(p.key) if p else None) or (p.model if p and p.model else self.model)
         system = p.system if p else SYSTEM
         if self.address_as:
-            system += f" Address the user as '{self.address_as}'."
+            system += f" The user's title is '{self.address_as}'; use it only rarely."
         try:
             msg = self.client.messages.create(
                 model=model, max_tokens=p.max_tokens if p else 300, system=system,

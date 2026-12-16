@@ -202,3 +202,6 @@ Run both personas at once: `scripts/enroll.py` once, then `scripts/assistant.py`
 - **Context without repetition:** each turn Claude gets a short note (topic, set-aside topics, decisions, ruled-out options, repeated preferences, what "that"
   probably refers to, the time, a temporary-device-change flag), not the whole conversation. Spoken text is cleaned of markdown, URLs and code.
 - **State machine:** 18 event-driven states, interruption legal from any state; shown on the dashboard's Conversation card.
+
+Full retest: `.venv/bin/python scripts/retest.py` (10 different ways).
+See docs/SPEECH_ACCURACY.md for the speech-accuracy fixes and how to run the recording test.

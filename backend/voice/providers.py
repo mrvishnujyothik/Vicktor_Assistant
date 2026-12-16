@@ -78,7 +78,8 @@ class Provider:
 
 def _faster_whisper(cfg: dict, model: str):
     from .speech_to_text import WhisperSTT
-    return WhisperSTT(model, language=cfg.get("language", "en"))
+    return WhisperSTT(model, language=cfg.get("language", "en"), prompt=cfg.get("stt_prompt", "") or "",
+                      short_clip_s=float(cfg.get("stt_short_clip_s", 0.0)), th=cfg.get("stt_thresholds") or None)
 
 
 STT_PROVIDERS: Dict[str, Provider] = {

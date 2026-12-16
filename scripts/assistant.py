@@ -72,9 +72,12 @@ def main():
     memory, metrics = MemoryStore(), Metrics()
     resp = Responder(am.config.get("claude_model", "claude-haiku-5-5"), persona=start,
                      persona_models={"doom": am.config["doom_model"]} if am.config.get("doom_model") else None,
-                     address_as=am.config.get("address_as"), brain=am.config.get("brain", "auto"),
+                     address_as=am.config.get("address_as"), address_every=int(am.config.get("address_every", 10)), brain=am.config.get("brain", "auto"),
                      persistent=bool(am.config.get("claude_persistent", True)), training=training)
     resp.warm()                            # start a warm Claude process per voice while the models load
+    if am.config.get("backup_brain", "ollama") != "off":
+        ok = resp.use_backup(model=am.config.get("backup_model", "qwen3.5:2b"))
+        print(f"Backup brain (when Claude's allowance runs out): {'local ' + resp.backup_name if ok else 'not available (is Ollama running with ' + resp.backup_name + '?)'}")
     print(f"Mic: {am.input_device().name} | Speaker: {am.output_device().name} | "
           f"Brain: {resp.brain_name if resp.uses_claude else 'local rules only (log in to Claude Code or set ANTHROPIC_API_KEY)'}")
     root = Path(__file__).resolve().parents[1]

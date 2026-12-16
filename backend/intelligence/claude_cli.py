@@ -14,6 +14,8 @@ from types import SimpleNamespace
 import json
 from typing import Callable, Iterator, List, Optional
 
+from .backup_brain import error_from
+
 
 def model_alias(model: str) -> str:
     m = (model or "").lower()
@@ -95,7 +97,7 @@ class ClaudeCodeClient:
         r = self._run(cmd, input=self._prompt(messages), capture_output=True, text=True, timeout=self.timeout,
                       env=env, cwd=tempfile.gettempdir())          # neutral cwd: no project context loaded
         if r.returncode != 0 or not r.stdout.strip():
-            raise RuntimeError((r.stderr or "claude CLI failed").strip()[:200])
+            raise error_from((r.stderr or r.stdout or "claude CLI failed").strip())
         return SimpleNamespace(content=[SimpleNamespace(type="text", text=r.stdout.strip())])
 
     # -- persistent sessions --------------------------------------------------------------------------------
@@ -197,7 +199,11 @@ class ClaudeCodeClient:
                             self.last_first_delta = time.time() - t0
                         got = True
                         yield ev["delta"]["text"]
+                elif e.get("type") == "rate_limit_event" and (e.get("rate_limit_info") or {}).get("status") == "rejected":
+                    raise error_from("rate limit rejected", True)
                 elif e.get("type") == "result":
+                    if e.get("is_error"):
+                        raise error_from(str(e.get("result") or e.get("subtype") or "claude error"))     # never speak an error as if it were an answer
                     if not got and e.get("result"):
                         got = True
                         yield e["result"]
@@ -211,10 +217,10 @@ class ClaudeCodeClient:
             sess.kill()
             self.warm([sess.spec])                                  # and have a fresh one ready for the next question
             raise
-        except Exception:
+        except Exception as ex:
             sess.kill()
-            if got:
-                raise
+            if got or getattr(ex, "limit", False):
+                raise                                               # a usage limit will not clear by retrying in another process
         finally:
             if self.current is sess:
                 self.current = None
@@ -259,6 +265,8 @@ class ClaudeCodeClient:
                             self.last_first_delta = time.time() - t_start
                         got = True
                         yield ev["delta"]["text"]
+                elif e.get("type") == "result" and e.get("is_error"):
+                    raise error_from(str(e.get("result") or e.get("subtype") or "claude error"))
                 elif e.get("type") == "result" and not got and e.get("result"):
                     yield e["result"]              # fallback when partial events are not emitted
             if p.wait(timeout=5) != 0 and not got:

@@ -37,8 +37,8 @@ Audio never leaves the Mac. Only the *text* of what you asked goes to Claude; th
 | **whisper.cpp** (via pywhispercpp) | 1.5.1, 2026-08-22 | MIT | Same models, another runtime | **Not adopted.** Similar speed class; a second Whisper runtime adds upkeep without a measured benefit. |
 | **openWakeWord** | 0.6.0, **2024-02-11** | Apache-2.0 (code; check each pretrained model's own licence before commercial use) | Dedicated wake-word model | **Only its bundled Silero VAD helper is used.** "Vicktor"/"Doom" are detected from the transcript (reliable at ~0.3 s). A trained custom wake model would avoid transcribing every utterance, but needs training data and the project has had no release since Feb 2024. Follow-up, not now. |
 | **Silero VAD** | silero-vad 6.3, 2026-11-23 | MIT | Speech detection | **In use** via openWakeWord's older copy. Low-risk follow-up: switch to the maintained package. |
-| **Smart Turn** (end-of-turn model) | model, not a PyPI package | BSD-2-Clause (per its repo) | Better "has this person finished?" than silence + rules | **Best first evaluation.** Needs a model download, so it waits for your OK (section 6). |
-| **Kokoro TTS** | kokoro 0.9.4 (2025-04-05); kokoro-onnx 0.6.1 (2026-08-19) | Apache-2.0 | A second local neural voice; **no GPL dependency** (see below) | **Second evaluation**, also waiting for your OK. English-centric: it does not solve Kannada. |
+| **Smart Turn** (end-of-turn model) | model, not a PyPI package | BSD-2-Clause (per its repo) | Better "has this person finished?" than silence + rules | **Evaluated 2026-12-16: not adopted.** 54% on complete/incomplete sentences against 83% for the current rules (synthetic speech), about 13 ms per check. See section 5. |
+| **Kokoro TTS** | kokoro 0.9.4 (2025-04-05); kokoro-onnx 0.6.1 (2026-08-19) | Apache-2.0 | A second local neural voice; **no GPL dependency** (see below) | **Evaluated 2026-12-16: not adopted as the default.** Slightly clearer on clean speech, about 5x slower to first audio, worse under noise. English-centric: it does not solve Kannada. |
 | **DeepFilterNet** | 0.5.6, **2023-08-31** | MIT | Mic noise suppression | **Not adopted.** Unmaintained since 2023; the EMEET already does hardware echo/noise handling; aggressive suppression can remove your voice. Measured need: none (STT in added noise: ~5% word errors). |
 | **pyannote.audio** | 4.2.0, 2026-12-03 | MIT code; its pretrained models are *gated* on Hugging Face (accept terms + token) | Diarization of several speakers | **Not adopted.** One owner, and SpeechBrain already verifies you. Only needed for multi-speaker meeting transcripts. |
 | **SQLite (+ optional vectors)** | stdlib | public domain | Memory | **In use** (`data/memory.db`). Vector search deferred until word-overlap recall is shown to be insufficient. |
@@ -91,14 +91,32 @@ Local commands ("what time is it", greetings, switching voices): 0.36–0.57 s, 
 the delay is Claude's own time to first words (about 1–3.8 s), which no local component can shorten. A filler ("One moment") covers it after 1.8 s.
 An earlier run measured median 1.56 s on the same script, so day-to-day variance from Claude/network is about ±0.4 s.
 
+### 5b. Candidate models, measured on this Mac (2026-12-16, synthetic speech: clarity and speed only, not how it sounds to a person)
+
+Reproduce with `scripts/eval_audio_models.py [kokoro|smartturn]`. Listen yourself: samples are written to `data/eval/`.
+
+| Voice | Synthesis per sentence (p50 / worst) | Real-time factor | Word errors, clean | Word errors, 10 dB noise |
+|---|---|---|---|---|
+| Piper alan (current) | 105 / 129 ms | 0.02 | 7.1% | 7.4% |
+| Kokoro bm_george | 668 / 791 ms | 0.12 | 4.9% | 8.8% |
+| Kokoro bm_lewis | 580 / 874 ms | 0.13 | 4.0% | 13.6% |
+| Kokoro bm_fable | 540 / 943 ms | 0.12 | 4.0% | 9.6% |
+
+Kokoro is 2-3 points clearer on clean speech but takes 5-6x longer before the first sound and loses its edge under noise, so it does not
+earn a place against the 1.5 s target. It stays available as a GPL-free fallback if Piper's licence ever matters.
+
+Smart Turn v3.2 (8.7 MB): 54% correct on 12 finished and 12 unfinished sentences, against 83% for the current transcript rules; it called almost
+every clip "finished". It costs about 13 ms per check, so speed is not the problem; it needs real recordings with natural trailing-off to
+judge fairly, which synthetic speech cannot give. Not adopted.
+
 ## 6. Implementation plan and status
 | Stage | Status |
 |---|---|
 | Provider layer: ordered STT fallback, cloud gating, usage counts, daily caps, privacy card | **Done, tested** (`tests/test_providers.py`) |
 | Device-independent audio, failover, hot-plug, text fallback | **Done** (previous stage) |
 | Streaming STT → Claude → incremental TTS, barge-in, correction handling | **Done** |
-| Smart Turn evaluation: compare end-of-turn decisions against the current silence + rules on recorded speech | **Waiting for approval to download the model** |
-| Kokoro evaluation: clarity (Whisper round-trip), first-audio time and licence vs Piper | **Waiting for approval to download the model (~0.3 GB)** |
+| Smart Turn evaluation: compare end-of-turn decisions against the current silence + rules on recorded speech | **Done (not adopted):** 54% vs 83%, 13 ms per check; model kept in `data/models/smart-turn/` (8.7 MB) |
+| Kokoro evaluation: clarity (Whisper round-trip), first-audio time and licence vs Piper | **Done (not adopted):** see section 5; model kept in `data/models/kokoro/` (114 MB int8 + 28 MB voices) |
 | Secondary STT provider (sherpa-onnx or whisper.cpp) | After the two above, if a failure of faster-whisper is ever observed |
 | Maintained Silero VAD package instead of openWakeWord's copy | Low-risk follow-up |
 | Custom "Vicktor" wake-word model | Follow-up; needs training data |

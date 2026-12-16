@@ -23,6 +23,7 @@ const INITIAL: ViewState = {
   system: null,
   audio: null,
   conv: null,
+  utterance: null,
   privacy: null,
   mode: { key: "normal", label: "Normal" },
   mood: { label: "unclear", confidence: 0, stated: false },
@@ -115,7 +116,7 @@ export function useAssistant(): { view: ViewState; meter: React.MutableRefObject
                 devices: s.devices ?? {}, gate: s.gate ?? {}, task: s.task ?? null,
                 pending: s.pending ? { ...s.pending, at: Date.now() } : null, entries: toEntries(ev.history ?? []),
                 mode: s.mode ?? v.mode, mood: s.mood ?? v.mood, metrics: s.metrics ?? null, brainOk: s.brain ? !!s.brain.ok : true,
-                memoryCount: s.memory?.count ?? 0, audio: s.audio ?? null, conv: s.conv ?? null, privacy: s.privacy ?? null,
+                memoryCount: s.memory?.count ?? 0, audio: s.audio ?? null, conv: s.conv ?? null, utterance: s.utterance ?? null, privacy: s.privacy ?? null,
               };
             }
             case "state": return { ...v, state: ev.value };
@@ -127,6 +128,7 @@ export function useAssistant(): { view: ViewState; meter: React.MutableRefObject
             case "task": return { ...v, task: ev.value ?? null };
             case "privacy": return { ...v, privacy: ev.value ?? null };
             case "conv": return { ...v, conv: ev.value ?? null };
+            case "utterance": return { ...v, utterance: ev.value ?? null };
             case "audio": return { ...v, audio: ev.value ?? null };
             case "mode": return { ...v, mode: ev.value };
             case "mood": return { ...v, mood: ev.value };
