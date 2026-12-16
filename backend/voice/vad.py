@@ -54,7 +54,7 @@ class Segmenter:
     """Feeds frames, emits complete utterances (float32 arrays) with pre-roll."""
 
     def __init__(self, vad: Callable[[np.ndarray], float], threshold: float = 0.5,
-                 start_frames: int = 3, end_silence_ms: int = 700, preroll_ms: int = 300,
+                 start_frames: int = 3, end_silence_ms: int = 700, preroll_ms: int = 450,
                  max_utterance_s: float = 15.0, min_utterance_ms: int = 250):
         self.vad, self.th = vad, threshold
         self.start_frames = start_frames

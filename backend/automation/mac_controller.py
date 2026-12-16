@@ -48,11 +48,22 @@ class MacController:
                 names |= {p[:-4] for p in os.listdir(d) if p.endswith(".app")}
         return sorted(names)
 
+    def protected_reason(self, act) -> Optional[str]:
+        """If `act` would quit a protected app, say so now (before any yes/no question is asked)."""
+        if getattr(act, "kind", "") != "quit_app":
+            return None
+        name = self.find_app(act.params.get("app", ""))
+        if name and name.lower() in PROTECTED_QUIT:
+            return f"{name} is protected, so I can't close it."
+        return None
+
     def find_app(self, spoken: str) -> Optional[str]:
         apps = {a.lower(): a for a in self.installed_apps()}
         s = spoken.lower().strip()
         if s in apps:
             return apps[s]
+        if len(s) < 3:
+            return None                       # "do", "vi": a cut-off word is not an app name
         hits = [a for k, a in apps.items() if k.startswith(s) or s in k.split()]
         if len(hits) == 1:
             return hits[0]

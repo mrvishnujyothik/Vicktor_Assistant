@@ -122,6 +122,8 @@ class Assistant:
             responder.on_backup = self._backup_status
         self._brain_ok = True
         self.pending = None            # (Action, expires_at) awaiting a spoken yes/no
+        self.confirm_min = float(am.config.get("confirm_min_score", 0.55))   # a yes to a risky action needs a stronger voice match than chat does
+        self._refused: set = set()     # protected-app refusals already given this session
         self._last_denied = -1e9
         if automation is not None and getattr(automation, "on_stop", None) is None:
             automation.on_stop = self.emergency_stop
@@ -374,17 +376,32 @@ class Assistant:
             self._update_mood(command, h)
         self.log(f"you ({h.speaker or 'unverified'}): {redact(command) or '(wake word only)'}")
         if self.pending and now < self.pending[1]:
-            act, _ = self.pending
+            act, expires = self.pending
+            said = command.strip().lower()
+            if YES.match(said) and not h.typed and self.gated and h.speaker_score < self.confirm_min:
+                # a "yes" that only weakly matches your voice must not run a risky action; ask again, keep the question open
+                self.log(f"(confirmation refused: voice match {h.speaker_score} below {self.confirm_min}) {act.kind}")
+                if self.audit:
+                    self.audit.write("confirm_rejected", kind=act.kind, score=h.speaker_score, speaker=h.speaker)
+                self._emit("note", text=f"Rejected: weak voice match ({h.speaker_score}) for '{act.describe}'.", level="warn")
+                self._speak("I didn't recognise your voice well enough for that. Please say yes again.")
+                self.active_until = now + 15
+                return
             self.pending = None
             self._emit("pending", value=None)
-            if YES.match(command.strip().lower()):
+            if YES.match(said):
+                if self.audit:
+                    self.audit.write("confirm_accepted", kind=act.kind, score=h.speaker_score, speaker=h.speaker)
                 self._run(act, h)
                 return
-            if NO.match(command.strip().lower()):
+            if NO.match(said):
                 self._speak(self.responder.phrase("cancelled", "Cancelled."))
                 if self.audit:
                     self.audit.write("cancelled", kind=act.kind, speaker=h.speaker)
                 return
+            if command.strip() and not stop_now:                # a different request: the open question is dropped, and he says so
+                self._emit("note", text=f"Dropped the pending question: {act.describe}.", level="info")
+                self._speak(f"Okay, I won't {act.describe}.")
         self.pending = None
         if stop_now:                                            # "stop": cut off everything, say nothing, wait to be called
             self.go_silent()
@@ -450,6 +467,13 @@ class Assistant:
 
     def _dispatch(self, act, h, now: float) -> None:
         """Run an allowlisted action, or ask for a spoken yes first when it is risky (or in secure mode)."""
+        refuse = getattr(self.automation, "protected_reason", lambda a: None)(act)
+        if refuse:                                              # protected: say so now, never ask a yes/no we would then refuse
+            self._refused.add(act.kind + str(act.params))
+            self._speak(refuse)
+            if self.audit:
+                self.audit.write("protected_refused", kind=act.kind, params=act.params, speaker=h.speaker)
+            return
         if act.risk == CONFIRM or (self.mode.confirm_actions and act.kind not in READ_ONLY):
             self.pending = (act, now + 15)
             self._emit("pending", value={"kind": act.kind, "describe": act.describe, "expires": 15})

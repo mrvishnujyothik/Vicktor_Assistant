@@ -13,6 +13,7 @@ import argparse
 import json
 import math
 import shutil
+import subprocess
 import sys
 import time
 import wave
@@ -139,7 +140,8 @@ def main():
             print(f'Say "{a.say}" after each beep, {a.reps} times, at your normal volume and distance.')
             for i in range(a.reps):
                 print(f"\n[{i + 1}/{a.reps}] get ready...", flush=True); time.sleep(0.8)
-                print("\a SPEAK NOW", flush=True)
+                print(">>> SPEAK NOW <<<", flush=True)
+                subprocess.run(["afplay", "/System/Library/Sounds/Ping.aiff"], check=False)      # an audible cue, played before recording starts
                 x = record(a.seconds, dev)
                 name = f"say{i + 1:02d}.wav"; save(session / name, x); refs[name] = a.say; clips.append((name, x, a.say))
         (session / "refs.json").write_text(json.dumps({"kind": kind, "clips": refs}, indent=1))

@@ -56,6 +56,8 @@ def parse(text: str) -> Optional[Action]:
         return None
     if re.match(r"^(emergency stop|stop everything|abort)\b", t):
         return Action("emergency_stop", SAFE, describe="stopping everything")
+    if NEGATED.match(t):
+        return None                                      # "don't open it", "not taking any action", "no, close it": never turned into an action
     if re.search(r"\b(take|capture|grab) (a |the )?screenshot\b|\bscreenshot\b", t):
         return Action("screenshot", SAFE, describe="taking a screenshot")
     # -- shared memory (both assistants read and write the same notes) -------------------------------
@@ -167,9 +169,13 @@ def parse(text: str) -> Optional[Action]:
     if m:
         return Action("note", SAFE, {"text": m.group(1)}, "saving a note")
     m = re.match(r"^(?:close|quit|exit|kill) (?:the )?(.+?)(?: app| application)?$", t)
+    if m and (m.group(1) in SELF_NAMES):
+        return None                                      # the assistant's own names are never an app
     if m and m.group(1) not in ("it", "this", "that"):
         return Action("quit_app", CONFIRM, {"app": m.group(1)}, f"quit {m.group(1)}")
     m = re.match(r"^(?:open|launch|start|switch to|bring up|go to) (?:the )?(.+?)(?: app| application)?$", t)
+    if m and m.group(1) in SELF_NAMES:
+        return None
     if m:
         return Action("open_app", SAFE, {"app": m.group(1)}, f"opening {m.group(1)}")
     if re.match(r"^(?:fix|create|build|write|refactor|add|implement|update|review|analy[sz]e|debug|document|generate|"
@@ -186,5 +192,9 @@ def _agent(task: str) -> Action:
                   f"have Claude Code do this: {task[:90]}")
 
 
-YES = re.compile(r"^(yes|yeah|yep|sure|confirm|confirmed|do it|go ahead|proceed|affirmative|please do|okay|ok)\b")
-NO = re.compile(r"^(no|nope|cancel|don'?t|do not|negative|stop|abort|never ?mind)\b")
+YES = re.compile(r"^(yes|yeah|yep|yup|sure|confirm|confirmed|do it|go ahead|go for it|proceed|affirmative|please do|yes please|okay|ok|"
+                 r"sounds good|that'?s right|correct|absolutely|of course)\b")
+NO = re.compile(r"^(no|nope|cancel|don'?t|do not|negative|stop|abort|never ?mind|not now|not yet|no thanks|leave it|forget it|skip it|"
+                r"hold on|wait|not)\b")
+NEGATED = re.compile(r"^(?:please )?(?:don'?t|do not|never|not|no longer|no)\b")      # a sentence that starts by refusing is never an instruction
+SELF_NAMES = {"bot", "the bot", "assistant", "vicktor", "victor", "vector", "doom", "yourself", "jarvis", "you", "do", "doo", "vic", "vick"}
