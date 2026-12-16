@@ -11,6 +11,7 @@ import time
 from typing import Callable
 
 from backend.automation.intents import CONFIRM, NO, YES, parse as parse_action
+from .addressee import classify as classify_address
 from backend.memory.store import redact
 from backend.intelligence.conversation import ConversationState, ConversationStateMachine, SpeechPatternProcessor, speech_ready
 from backend.intelligence.modes import MODES, Style, mode_prompt, parse_mode, parse_style, speech_rate
@@ -325,6 +326,11 @@ class Assistant:
                 and not STRICT_STOP.match(re.sub(r"[^\w\s']", " ", h.text.lower()).strip())
                 and (is_hallucination(h.text) or internally_repeated(h.text) or self.repeats.repeated(h.text))):
             return                                   # made-up phrase, a loop, or a TV repeating itself: not speech to us
+        if (not h.typed and h.woke and classify_address(h.text) == "MENTION"
+                and not STRICT_STOP.match(re.sub(r"[^\w\s']", " ", h.text.lower()).strip())):
+            self.log(f"(talking about me, not to me) {redact(h.text)!r}")            # "Vicktor is helping me with my project" is not a call
+            self._heard(h, False, "mention")
+            return
         norm = re.sub(r"[^\w\s']", " ", (h.command if h.woke else h.text).lower()).strip()
         norm = re.sub(r"\s+", " ", norm)
         full_norm = re.sub(r"\s+", " ", re.sub(r"[^\w\s']", " ", h.text.lower())).strip()
