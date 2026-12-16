@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { getToken } from "./api";
+import { getToken, health } from "./api";
 import type { Entry, Persona, ViewState } from "./types";
 
 export interface Meter {
@@ -9,6 +9,10 @@ export interface Meter {
 
 const INITIAL: ViewState = {
   connected: false,
+  authFailed: false,
+  serverUp: null,
+  lastConnected: null,
+  server: null,
   state: "starting",
   persona: "vicktor",
   muted: false,
@@ -60,29 +64,33 @@ function apply(entries: Entry[], ev: Raw): Entry[] {
   return entries.slice(-200);
 }
 
-export function useAssistant(): { view: ViewState; meter: React.MutableRefObject<Meter> } {
+export function useAssistant(): { view: ViewState; meter: React.MutableRefObject<Meter>; retry: () => void } {
   const [view, setView] = useState<ViewState>(INITIAL);
   const meter = useRef<Meter>({ level: 0, bars: new Array(96).fill(0) });
+  const [nonce, setNonce] = useState(0);
+  const retry = () => setNonce((n) => n + 1);
 
   useEffect(() => {
     let ws: WebSocket | null = null;
     let timer: number | undefined;
     let closed = false;
     let attempt = 0;
+    setView((v) => ({ ...v, authFailed: false }));
 
     const connect = () => {
       const proto = window.location.protocol === "https:" ? "wss" : "ws";
       ws = new WebSocket(`${proto}://${window.location.host}/ws?token=${encodeURIComponent(getToken())}`);
       ws.onopen = () => {
         attempt = 0;
-        setView((v) => ({ ...v, connected: true }));
+        setView((v) => ({ ...v, connected: true, authFailed: false, serverUp: true, lastConnected: Date.now() }));
       };
-      ws.onclose = () => {
-        setView((v) => ({ ...v, connected: false, state: "starting" }));
-        if (!closed) {
-          attempt += 1;
-          timer = window.setTimeout(connect, Math.min(5000, 400 * attempt));
-        }
+      ws.onclose = (ev) => {
+        const authFailed = ev.code === 4401 || ev.code === 4403;   // the server said no: retrying cannot help
+        setView((v) => ({ ...v, connected: false, authFailed, state: "starting", lastConnected: v.connected ? Date.now() : v.lastConnected }));
+        if (closed || authFailed) return;
+        health().then((h) => setView((v) => ({ ...v, serverUp: !!h, server: h ?? v.server })));
+        attempt += 1;
+        timer = window.setTimeout(connect, Math.min(5000, 400 * attempt));
       };
       ws.onmessage = (m) => {
         const ev: Raw = JSON.parse(m.data);
@@ -114,6 +122,7 @@ export function useAssistant(): { view: ViewState; meter: React.MutableRefObject
       };
     };
     connect();
+    health().then((h) => h && setView((v) => ({ ...v, server: h, serverUp: true })));
 
     // sample the level into the waveform history at a steady rate
     const sampler = window.setInterval(() => {
@@ -129,7 +138,7 @@ export function useAssistant(): { view: ViewState; meter: React.MutableRefObject
       window.clearInterval(sampler);
       ws?.close();
     };
-  }, []);
+  }, [nonce]);
 
-  return { view, meter };
+  return { view, meter, retry };
 }

@@ -1,5 +1,5 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
-import { api } from "./lib/api";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { api, type Result } from "./lib/api";
 import { useAssistant } from "./lib/useAssistant";
 import type { AssistantState } from "./lib/types";
 import { Orb } from "./components/Orb";
@@ -18,62 +18,126 @@ const HINT: Record<AssistantState, string> = {
   speaking: "Talk over me to interrupt.",
   muted: "The microphone is off. Typing still works.",
 };
+const SHORTCUTS: Array<[string, string]> = [
+  ["M", "Mute / unmute the microphone"], ["Esc", "Emergency stop (inside the command box: clear it, then leave it)"],
+  ["Shift + Esc", "Emergency stop, even while typing"], ["/", "Focus the command box"], ["?", "Show this list"],
+];
+const hhmm = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+interface Toast { id: number; text: string; bad: boolean }
+let toastId = 1;
 
 export function App() {
-  const { view, meter } = useAssistant();
+  const { view, meter, retry } = useAssistant();
   const [text, setText] = useState("");
   const [showIgnored, setShowIgnored] = useState(() => localStorage.getItem("show-ignored") === "1");
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [help, setHelp] = useState(false);
+  const [stuck, setStuck] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const doom = view.persona === "doom";
   const name = doom ? "Doom" : "Vicktor";
+  const offline = !view.connected;
+
+  const toast = useCallback((t: string, bad = false) => {
+    const id = toastId++;
+    setToasts((x) => [...x.slice(-3), { id, text: t, bad }]);
+    window.setTimeout(() => setToasts((x) => x.filter((y) => y.id !== id)), bad ? 6000 : 3000);
+  }, []);
+
+  /** Run a control. If it did not reach the assistant, say so loudly (a silent Stop button is dangerous). */
+  const act = useCallback(async (what: string, fn: () => Promise<Result>) => {
+    const r = await fn();
+    if (r.ok) return true;
+    toast(r.status === 401 ? `${what}: not delivered — session expired. Open the link from your terminal.`
+      : r.status === 0 ? `${what}: not delivered — not connected.` : `${what}: not delivered (error ${r.status}).`, true);
+    return false;
+  }, [toast]);
 
   useEffect(() => { document.title = `${name} Console`; }, [name]);
   useEffect(() => { localStorage.setItem("show-ignored", showIgnored ? "1" : "0"); }, [showIgnored]);
 
-  useEffect(() => {                         // keyboard: M mute, Esc emergency stop, / focus the box
+  // "Starting…" that never ends: after 20 s say what to check.
+  useEffect(() => {
+    setStuck(false);
+    if (!view.connected || view.state !== "starting") return;
+    const id = window.setTimeout(() => setStuck(true), 20000);
+    return () => window.clearTimeout(id);
+  }, [view.connected, view.state]);
+
+  const stop = useCallback(() => act("Emergency stop", api.stop), [act]);
+  const mute = useCallback(() => act(view.muted ? "Unmute" : "Mute", () => api.mute(!view.muted)), [act, view.muted]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = document.activeElement instanceof HTMLInputElement;
-      if (e.key === "Escape") { api.stop(); input.current?.blur(); }
-      else if (!typing && (e.key === "m" || e.key === "M")) api.mute(!view.muted);
-      else if (!typing && e.key === "/") { e.preventDefault(); input.current?.focus(); }
+      const el = document.activeElement;
+      const typing = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+      if (e.key === "Escape") {
+        if (help) { setHelp(false); return; }
+        if (typing && !e.shiftKey) {                  // in the box: Esc clears it, then leaves it. It never stops the assistant.
+          if (text) setText(""); else (el as HTMLElement).blur();
+          return;
+        }
+        stop();
+      } else if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (e.key === "m" || e.key === "M") mute();
+        else if (e.key === "/") { e.preventDefault(); input.current?.focus(); }
+        else if (e.key === "?") setHelp((h) => !h);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [view.muted]);
+  }, [stop, mute, text, help]);
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const t = text.trim();
     if (!t) return;
-    setText("");
-    api.say(t);
+    if (await act("Command", () => api.say(t))) setText("");   // keep what you typed if it was not delivered
   };
   const ignoredCount = view.entries.filter((e) => e.kind === "user" && e.ignored).length;
+  const banner = view.authFailed
+    ? { bad: true, text: "Session expired — open the link from your terminal.", retry: false }
+    : offline
+      ? { bad: true, text: view.serverUp === false ? "The assistant isn’t running (or is restarting)." : "Reconnecting to the assistant…", retry: true }
+      : stuck ? { bad: false, text: "Still starting after 20 s. Check the terminal for errors (a voice or model may be failing to load).", retry: true } : null;
 
   return (
-    <div className="app" data-persona={view.persona}>
+    <div className={`app${offline ? " offline" : ""}`} data-persona={view.persona}>
       <header>
         <div className="brand"><span className="dot" />{name} <small>console</small></div>
         <div className="seg" role="tablist" aria-label="Voice">
-          <button role="tab" aria-selected={!doom} className={!doom ? "on" : ""} onClick={() => api.persona("vicktor")} title="Vicktor: calm, quick, Jarvis-style assistant">Vicktor</button>
-          <button role="tab" aria-selected={doom} className={doom ? "on" : ""} onClick={() => api.persona("doom")} title="Doom: deeper, more thorough assistant for analysis and security">Doom</button>
+          <button role="tab" aria-selected={!doom} className={!doom ? "on" : ""} onClick={() => act("Switch voice", () => api.persona("vicktor"))} title="Vicktor: calm, quick, Jarvis-style assistant">Vicktor</button>
+          <button role="tab" aria-selected={doom} className={doom ? "on" : ""} onClick={() => act("Switch voice", () => api.persona("doom"))} title="Doom: deeper, more thorough assistant for analysis and security">Doom</button>
         </div>
         <div className="hdr-right">
           {view.muted && <span className="conn bad">Mic muted</span>}
-          <div className={`conn ${view.connected ? "ok" : "bad"}`}>{view.connected ? "Connected" : "Reconnecting…"}</div>
+          <button className="iconbtn" onClick={() => setHelp(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
+          <div className={`conn ${view.connected ? "ok" : "bad"}`} title={view.lastConnected ? `Last connected ${hhmm(view.lastConnected)}` : undefined}>
+            {view.connected ? "Connected" : view.authFailed ? "Not authorised" : `Offline${view.lastConnected ? ` · last connected ${hhmm(view.lastConnected)}` : ""}`}
+          </div>
         </div>
       </header>
 
+      {banner && (
+        <div className={`banner ${banner.bad ? "bad" : "warn"}`} role="alert">
+          <span>{banner.text}</span>
+          {banner.retry && <button className="btn ghost" onClick={retry}>Retry now</button>}
+        </div>
+      )}
+
       <main>
         <section className="stage">
-          <Orb meter={meter} state={view.state} persona={view.persona} />
-          <div className={`status s-${view.state}`} aria-live="polite">{LABEL[view.state]}</div>
-          <div className="hint">{HINT[view.state]}</div>
+          <Orb meter={meter} state={view.state} persona={view.persona} offline={offline} />
+          <div className={`status s-${offline ? "offline" : view.state}`} aria-live="polite">{offline ? "Offline" : LABEL[view.state]}</div>
+          <div className="hint">{offline ? "Controls are unavailable until the connection is back." : HINT[view.state]}</div>
           <div className="controls">
-            <button className={`btn ${view.muted ? "warnbtn" : "ghost"}`} onClick={() => api.mute(!view.muted)} aria-pressed={view.muted} title="Shortcut: M">
+            <button className={`btn ${view.muted ? "warnbtn" : "ghost"}`} onClick={mute} disabled={offline} aria-label={view.muted ? "Unmute mic" : "Mute mic"}
+                    aria-keyshortcuts="M" aria-pressed={view.muted} title={offline ? "Not connected" : "Shortcut: M"}>
               {view.muted ? "Unmute mic" : "Mute mic"}
             </button>
-            <button className="btn danger" onClick={() => api.stop()} aria-label="Emergency stop" aria-describedby="estop-desc" title="Shortcut: Esc">
+            {/* never disabled: if it cannot be delivered it says so, loudly */}
+            <button className="btn danger" onClick={stop} aria-label="Emergency stop" aria-keyshortcuts="Escape" aria-describedby="estop-desc" title="Shortcut: Esc">
               Emergency stop
             </button>
             <span id="estop-desc" className="sr">Cancels speech, replies and any running task.</span>
@@ -81,11 +145,11 @@ export function App() {
         </section>
 
         <section className="chat">
-          {view.pending && <Approval key={view.pending.at} pending={view.pending} />}
+          {view.pending && <Approval key={view.pending.at} pending={view.pending} onResult={(ok) => act(ok ? "Approve" : "Deny", () => api.confirm(ok))} />}
           <div className="chat-head">
             <span className="muted small">Conversation</span>
-            <label className="toggle small">
-              <input type="checkbox" checked={showIgnored} onChange={(e) => setShowIgnored(e.target.checked)} />
+            <label className="toggle small" htmlFor="show-ignored">
+              <input id="show-ignored" type="checkbox" checked={showIgnored} onChange={(e) => setShowIgnored(e.target.checked)} aria-label="Show ignored lines" />
               Show ignored lines{ignoredCount ? ` (${ignoredCount})` : ""}
             </label>
           </div>
@@ -93,12 +157,34 @@ export function App() {
           <form className="composer" onSubmit={submit}>
             <input ref={input} value={text} onChange={(e) => setText(e.target.value)} placeholder={`Type a command for ${name}…  ( / to focus)`}
                    aria-label="Type a command" maxLength={600} autoComplete="off" />
-            <button className="btn primary" type="submit" disabled={!text.trim() || !view.connected}>Send</button>
+            <button className="btn primary" type="submit" disabled={!text.trim() || offline} title={offline ? "Not connected" : !text.trim() ? "Type a command first" : "Send"}>Send</button>
           </form>
         </section>
 
-        <Panels view={view} onPick={(t) => { setText(t); input.current?.focus(); }} />
+        <Panels view={view} onPick={(t) => {
+          if (text.trim()) { toast("The command box isn’t empty — clear it first."); input.current?.focus(); return; }
+          setText(t); input.current?.focus();
+        }} />
       </main>
+
+      <footer>
+        <span>{view.server ? `Server ${view.server.version} · up since ${hhmm(view.server.started * 1000)}` : "Server version unknown"}</span>
+        <span>Press <kbd>?</kbd> for shortcuts</span>
+      </footer>
+
+      <div className="toasts" aria-live="assertive">
+        {toasts.map((t) => <div key={t.id} className={`toast${t.bad ? " bad" : ""}`} role="status">{t.text}</div>)}
+      </div>
+
+      {help && (
+        <div className="overlay" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" onClick={() => setHelp(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <h2>Keyboard shortcuts</h2>
+            <dl>{SHORTCUTS.map(([k, v]) => (<div key={k} className="srow"><dt><kbd>{k}</kbd></dt><dd>{v}</dd></div>))}</dl>
+            <button className="btn primary" onClick={() => setHelp(false)} autoFocus>Close</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

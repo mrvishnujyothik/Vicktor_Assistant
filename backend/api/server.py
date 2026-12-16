@@ -55,7 +55,8 @@ def _origin_ok(origin: Optional[str], host: Optional[str]) -> bool:
     return o.hostname in ("127.0.0.1", "localhost") and (host or "").split(":")[0] in ("127.0.0.1", "localhost")
 
 
-def create_app(bus: EventBus, controller: Controller, token: str, dist: Path = DIST) -> FastAPI:
+def create_app(bus: EventBus, controller: Controller, token: str, dist: Path = DIST, version: str = "dev") -> FastAPI:
+    started = time.time()
     app = FastAPI(title="Vicktor console", docs_url=None, redoc_url=None, openapi_url=None)
 
     def auth(x_vicktor_token: Optional[str] = Header(None), origin: Optional[str] = Header(None),
@@ -64,6 +65,11 @@ def create_app(bus: EventBus, controller: Controller, token: str, dist: Path = D
             raise HTTPException(401, "bad token")
         if not _origin_ok(origin, host):
             raise HTTPException(403, "bad origin")
+
+    @app.get("/api/health")
+    def health():
+        """No token needed: lets the page tell 'server is down' apart from 'my token is stale'."""
+        return {"ok": True, "version": version, "started": started}
 
     @app.get("/api/snapshot", dependencies=[Depends(auth)])
     def snapshot():
@@ -101,11 +107,13 @@ def create_app(bus: EventBus, controller: Controller, token: str, dist: Path = D
 
     @app.websocket("/ws")
     async def ws(sock: WebSocket, token_q: Optional[str] = Query(None, alias="token")):
-        if not (token_q and secrets.compare_digest(token_q, token)) or not _origin_ok(
-                sock.headers.get("origin"), sock.headers.get("host")):
-            await sock.close(code=4401)
+        await sock.accept()                  # accept first, so the page receives a real close code (not a bare 403)
+        if not (token_q and secrets.compare_digest(token_q, token)):
+            await sock.close(code=4401, reason="bad token")
             return
-        await sock.accept()
+        if not _origin_ok(sock.headers.get("origin"), sock.headers.get("host")):
+            await sock.close(code=4403, reason="bad origin")
+            return
         loop = asyncio.get_running_loop()
         q: "asyncio.Queue[dict]" = asyncio.Queue(maxsize=500)
 

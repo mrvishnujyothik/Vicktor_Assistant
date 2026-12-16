@@ -33,8 +33,17 @@ export type Entry =
   | { id: number; kind: "action"; text: string; ts: number; label: string }
   | { id: number; kind: "note"; text: string; ts: number; warn: boolean };
 
+export interface ServerInfo {
+  version: string;
+  started: number;
+}
+
 export interface ViewState {
   connected: boolean;
+  authFailed: boolean; // the server refused our token: retrying cannot help
+  serverUp: boolean | null; // /api/health reachable? (null = not checked yet)
+  lastConnected: number | null;
+  server: ServerInfo | null;
   state: AssistantState;
   persona: Persona;
   muted: boolean;

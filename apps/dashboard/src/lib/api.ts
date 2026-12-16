@@ -3,24 +3,37 @@ const KEY = "vicktor-token";
 export function getToken(): string {
   const fromUrl = new URLSearchParams(window.location.search).get("token");
   if (fromUrl) {
-    sessionStorage.setItem(KEY, fromUrl);
-    // keep the secret out of the address bar / history once captured
-    window.history.replaceState({}, "", window.location.pathname);
+    localStorage.setItem(KEY, fromUrl); // the token is stable across restarts, so keep it for reloads
+    window.history.replaceState({}, "", window.location.pathname); // and out of the address bar / history
     return fromUrl;
   }
-  return sessionStorage.getItem(KEY) ?? "";
+  return localStorage.getItem(KEY) ?? "";
 }
 
-export async function post(path: string, body?: unknown): Promise<boolean> {
+export interface Result {
+  ok: boolean;
+  status: number; // 0 = could not reach the server
+}
+
+export async function post(path: string, body?: unknown): Promise<Result> {
   try {
     const r = await fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Vicktor-Token": getToken() },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    return r.ok;
+    return { ok: r.ok, status: r.status };
   } catch {
-    return false;
+    return { ok: false, status: 0 };
+  }
+}
+
+export async function health(): Promise<{ version: string; started: number } | null> {
+  try {
+    const r = await fetch("/api/health", { cache: "no-store" });
+    return r.ok ? await r.json() : null;
+  } catch {
+    return null;
   }
 }
 

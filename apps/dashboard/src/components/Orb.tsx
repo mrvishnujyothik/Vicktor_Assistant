@@ -8,10 +8,12 @@ const COLORS: Record<Persona, [number, number, number]> = {
 };
 
 /** Live voice orb + rolling waveform. Reads the meter ref every frame, so React never re-renders at audio rate. */
-export function Orb({ meter, state, persona }: { meter: React.MutableRefObject<Meter>; state: AssistantState; persona: Persona }) {
+export function Orb({ meter, state, persona, offline }: { meter: React.MutableRefObject<Meter>; state: AssistantState; persona: Persona; offline: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const stateRef = useRef(state);
   const personaRef = useRef(persona);
+  const offlineRef = useRef(offline);
+  offlineRef.current = offline;
   stateRef.current = state;
   personaRef.current = persona;
 
@@ -37,12 +39,12 @@ export function Orb({ meter, state, persona }: { meter: React.MutableRefObject<M
     const draw = () => {
       const w = cv.clientWidth, h = cv.clientHeight;
       const st = stateRef.current;
-      const [r, g, b] = COLORS[personaRef.current];
+      const [r, g, b] = offlineRef.current ? ([120, 128, 140] as [number, number, number]) : COLORS[personaRef.current];
       t += 0.016;
       const raw = meter.current.level;
       // the orb breathes by itself when speaking/thinking (the mic is muted or irrelevant then)
       const synthetic = st === "speaking" ? 0.35 + 0.25 * Math.sin(t * 7) * Math.sin(t * 2.3) : st === "thinking" ? 0.12 + 0.06 * Math.sin(t * 3) : 0;
-      const target = st === "muted" || st === "starting" ? 0 : Math.max(raw, synthetic);
+      const target = offlineRef.current || st === "muted" || st === "starting" ? 0 : Math.max(raw, synthetic);
       smooth += (target - smooth) * 0.18;
 
       ctx.clearRect(0, 0, w, h);
@@ -93,5 +95,5 @@ export function Orb({ meter, state, persona }: { meter: React.MutableRefObject<M
     return () => { cancelAnimationFrame(raf); ro.disconnect(); };
   }, [meter]);
 
-  return <canvas ref={ref} className="orb" role="img" aria-label={`Voice activity: ${state}`} />;
+  return <canvas ref={ref} className="orb" role="img" aria-label={offline ? "Voice activity: offline" : `Voice activity: ${state}`} />;
 }

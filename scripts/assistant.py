@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Vicktor Phase 3: talk to it. Say 'Vicktor, what time is it?'  Ctrl+C to quit."""
 import argparse
-import secrets
+import subprocess
 import sys
 import webbrowser
 from pathlib import Path
@@ -23,6 +23,7 @@ from backend.voice.text_to_speech import Speaker  # noqa: E402
 from backend.voice.vad import SileroVAD  # noqa: E402
 from backend.intelligence.personas import PERSONAS  # noqa: E402
 from backend.api.events import EventBus  # noqa: E402
+from backend.api.token import load_or_create  # noqa: E402
 from backend.api.server import create_app, serve, start_system_monitor  # noqa: E402
 from backend.voice.wake_word import match_persona  # noqa: E402
 
@@ -60,11 +61,12 @@ def main():
         print(f"Voice gate ON: only '{prof.name}' can command Vicktor.")
     else:
         print("Voice gate OFF (no enrolled profile - run scripts/enroll.py).")
-    bus = None if a.no_ui else EventBus()
+    root_dir = Path(__file__).resolve().parents[1]
+    bus = None if a.no_ui else EventBus(persist=root_dir / "data" / "history.jsonl")
     asst = Assistant(am, WhisperSTT(a.model), SileroVAD(), speaker, resp, match_persona, verifier=verifier,
                      automation=None if a.no_automation else mac, audit=AuditLog(), bus=bus)
     if bus is not None:
-        token = secrets.token_urlsafe(24)
+        token = load_or_create(root_dir / "data" / "ui_token")     # stable across restarts
         bus.emit("devices", value={"mic": am.input_device().name, "speaker": am.output_device().name,
                                    "brain": resp.brain_name if resp.uses_claude else "Local rules only",
                                    "duplex": asst.barge_in})
@@ -72,7 +74,11 @@ def main():
                                 "threshold": float(am.config.get("speaker_threshold", 0.45))})
         bus.emit("persona", value=start)
         bus.emit("state", value="listening" if asst.active_until > asst.clock() else "standby")
-        serve(create_app(bus, asst, token), a.ui_port)
+        try:
+            ver = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=root_dir, timeout=3).stdout.strip() or "dev"
+        except Exception:
+            ver = "dev"
+        serve(create_app(bus, asst, token, version=ver), a.ui_port)
         start_system_monitor(bus)
         url = f"http://127.0.0.1:{a.ui_port}/?token={token}"
         print(f"Dashboard: {url}")

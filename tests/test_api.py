@@ -75,9 +75,10 @@ def test_controls_reach_the_assistant_and_validate(env):
 
 def test_websocket_auth_snapshot_and_live_events(env):
     c, bus, _ = env
-    with pytest.raises(Exception):
-        with c.websocket_connect("/ws?token=bad"):
-            pass
+    with c.websocket_connect("/ws?token=bad") as bad:               # real close code, so the page can explain itself
+        with pytest.raises(Exception) as info:
+            bad.receive_text()
+        assert getattr(info.value, "code", None) == 4401
     bus.emit("heard", text="earlier")
     with c.websocket_connect(f"/ws?token={TOKEN}") as ws:
         snap = json.loads(ws.receive_text())
@@ -90,3 +91,29 @@ def test_websocket_auth_snapshot_and_live_events(env):
 def test_serves_ui_index(env):
     c, _, _ = env
     assert "ui" in c.get("/").text
+
+
+def test_health_needs_no_token_and_reports_version(env):
+    c, _, _ = env
+    r = c.get("/api/health")
+    assert r.status_code == 200 and r.json()["ok"] is True and "version" in r.json() and "started" in r.json()
+    assert c.get("/api/snapshot").status_code == 401            # ...but nothing else is open
+
+
+def test_token_is_stable_across_restarts_and_private(tmp_path):
+    from backend.api.token import load_or_create
+    f = tmp_path / "data" / "ui_token"
+    t1 = load_or_create(f)
+    assert len(t1) >= 20 and load_or_create(f) == t1
+    assert oct(f.stat().st_mode & 0o777) == "0o600"
+    f.write_text("short")
+    assert load_or_create(f) != "short"                          # a damaged file is replaced
+
+
+def test_history_survives_a_restart(tmp_path):
+    path = tmp_path / "h.jsonl"
+    b1 = EventBus(persist=path)
+    b1.emit("heard", text="hello"); b1.emit("reply", text="hi there", persona="vicktor"); b1.emit("level", v=0.5)
+    b2 = EventBus(persist=path)                                  # fresh process, same file
+    assert [e["text"] for e in b2.snapshot()["history"]] == ["hello", "hi there"]
+    assert oct(path.stat().st_mode & 0o777) == "0o600"
