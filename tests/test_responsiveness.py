@@ -113,7 +113,7 @@ class SlowClaude:
 
 
 def build(client=None, **cfg):
-    am = AudioManager(dict(CFG, merge_window_s=0.25, filler_delay_s=0.2, **cfg), FakeSD(EMEET, default=(1, 2)), transports=TR)
+    am = AudioManager(dict(CFG, **{**dict(merge_window_s=0.25, filler_delay_s=0.2, barge_confirm_s=0.0), **cfg}), FakeSD(EMEET, default=(1, 2)), transports=TR)
     spk = Spk()
     r = Responder(client=client, persona="vicktor", address_as="Master Vishnu")
     a = Assistant(am, None, None, spk, r, match_persona, log=lambda *x: None)
@@ -135,8 +135,7 @@ def settle(a, spk):
 
 def test_emeet_gives_full_duplex_other_speakers_do_not():
     assert build()[0].barge_in is True                                      # same speakerphone for mic and speaker
-    am = AudioManager(CFG, FakeSD(EMEET, default=(1, 3)), transports=TR)
-    am.config["output_device"] = "Mac mini Speakers"
+    am = AudioManager(dict(CFG, output_device="Mac mini Speakers"), FakeSD(EMEET, default=(1, 3)), transports=TR)
     a = Assistant(am, None, None, Spk(), Responder(client=None), match_persona, log=lambda *x: None)
     assert a.barge_in is False                                              # separate speaker would echo into the mic
     assert build(barge_in=False)[0].barge_in is False
@@ -267,3 +266,18 @@ def test_audio_refresh_waits_while_a_stream_is_open():
         assert done == []                                                          # PortAudio not re-initialised under a live stream
     t.join(1)
     assert done == ["t", "i"]
+
+
+def test_brief_blip_while_speaking_does_not_interrupt_but_sustained_speech_does():
+    a, spk = build(barge_confirm_s=0.15)
+    spk.is_speaking = True
+    a.listener.seg.active = False
+    a._speech_started()                                    # a blip (e.g. echo) that is gone before the check
+    time.sleep(0.3)
+    assert spk.stops == 0
+    a.listener.seg.active = True
+    a._speech_started()                                    # you keep talking
+    for _ in range(100):
+        if spk.stops: break
+        time.sleep(0.02)
+    assert spk.stops >= 1

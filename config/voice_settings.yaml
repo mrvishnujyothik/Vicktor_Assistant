@@ -28,6 +28,7 @@ barge_in: auto               # auto = full duplex when speaker and mic are the s
                              # listening while it talks and stops the moment you speak. true/false to force.
 end_silence_ms: 450          # how long a pause ends your sentence (lower = snappier, higher = fewer cut-offs)
 start_frames: 2              # 30 ms frames of speech needed to start listening
+barge_confirm_s: 0.3         # you must keep talking this long to interrupt (stops his own echo cutting him off)
 merge_window_s: 1.0          # if you pause mid-thought, wait this long for the rest before answering
 max_utterance_s: 45          # longest single stretch of speech handled in one go
 filler_delay_s: 1.4          # if the answer takes longer than this, say 'One moment' while it thinks

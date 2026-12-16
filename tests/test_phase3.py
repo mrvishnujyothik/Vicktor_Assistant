@@ -127,6 +127,7 @@ def test_muted_while_speaking_and_barge_in():
     a._speech_started()
     assert spk.stopped == 0                         # barge-in off
     a.barge_in = True
+    a.barge_confirm_s = 0.0
     assert a._muted() is False
     a._speech_started()
     assert spk.stopped == 1

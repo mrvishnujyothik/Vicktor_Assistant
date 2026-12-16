@@ -40,6 +40,7 @@ class Assistant:
             self.barge_in = bool(din and dout and din.name == dout.name)
         else:
             self.barge_in = bool(bi)
+        self.barge_confirm_s = float(am.config.get("barge_confirm_s", 0.3))
         self.merge_s = float(am.config.get("merge_window_s", 1.0))
         self._held, self._timer = "", None
         self._gen = 0                    # response generation id: bumping it cancels the in-flight answer
@@ -133,10 +134,22 @@ class Assistant:
     def _speech_started(self) -> None:
         # You started talking: drop whatever Vicktor was about to say or is saying (when he can hear you).
         speaking = self.speaker.is_speaking
-        if (speaking and self.barge_in) or (self._inflight and not speaking):
-            self.cancel_response()
-            self._state("listening")
-            self.log("(interrupted)")
+        if not ((speaking and self.barge_in) or (self._inflight and not speaking)):
+            return
+        if speaking and self.barge_confirm_s > 0:
+            # his own voice leaking into the mic must not cut him off: wait until you are *still* talking
+            threading.Timer(self.barge_confirm_s, self._confirm_barge_in).start()
+            return
+        self._interrupt()
+
+    def _confirm_barge_in(self) -> None:
+        if self.listener.seg.active and (self.speaker.is_speaking or self._inflight):
+            self._interrupt()
+
+    def _interrupt(self) -> None:
+        self.cancel_response()
+        self._state("listening")
+        self.log("(interrupted)")
 
     def cancel_response(self) -> None:
         self._gen += 1
