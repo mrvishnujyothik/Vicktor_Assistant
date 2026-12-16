@@ -13,6 +13,13 @@ import numpy as np
 
 from .audio_manager import AudioManager
 
+
+def _default_synth(text, voice, rate, sr, effect=None, pitch=1.0):
+    if effect or pitch != 1.0:
+        from .voice_effects import synth_with_effect
+        return synth_with_effect(text, voice, rate, sr, effect, pitch)
+    return synth(text, voice, rate, sr)
+
 _SENT = re.compile(r"(?<=[.!?])\s+")
 
 
@@ -39,11 +46,16 @@ def synth(text: str, voice: Optional[str] = None, rate: int = 185, sr: int = 220
 class Speaker:
     """Speaks sentence by sentence (first audio starts after one short sentence is rendered)."""
 
-    def __init__(self, am: AudioManager, synth_fn=synth, sr: int = 22050):
+    def __init__(self, am: AudioManager, synth_fn=_default_synth, sr: int = 22050):
         self.am, self.synth, self.sr = am, synth_fn, sr
         self._stop = threading.Event()
         self._speaking = threading.Event()
         self._thread: Optional[threading.Thread] = None
+
+    def _fx(self) -> dict:
+        c = self.am.config
+        return {"effect": c.get("tts_effect"), "pitch": float(c.get("tts_pitch", 1.0))} \
+            if (c.get("tts_effect") or c.get("tts_pitch")) else {}
 
     @property
     def is_speaking(self) -> bool:
@@ -64,7 +76,8 @@ class Speaker:
             for sent in split_sentences(text):
                 if self._stop.is_set():
                     break
-                audio = self.synth(sent, cfg.get("tts_voice"), int(cfg.get("tts_rate_wpm", 185)), self.sr)
+                audio = self.synth(sent, cfg.get("tts_voice"), int(cfg.get("tts_rate_wpm", 185)), self.sr,
+                                   **self._fx())
                 if self._stop.is_set():
                     break
                 dev = self.am.output_device()

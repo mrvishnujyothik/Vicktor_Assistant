@@ -43,6 +43,10 @@ cp .env.example .env   # optional: add ANTHROPIC_API_KEY for open-ended answers
 .venv/bin/python scripts/enroll.py --status   # / --delete
 .venv/bin/python scripts/assistant.py         # voice gate turns on automatically once enrolled
 ```
+Voice persona: `tts_voice`, `tts_pitch`, `tts_effect: doom` and `persona: doom` in the config give Vicktor a
+deep, armoured, throne-room voice and imperious wording (a stylised villain voice, not a clone of any actor).
+Set `tts_effect: null`, `persona: null`, `tts_pitch: 1.0` for the normal voice. Preview: `scripts/voice_demo.py`.
+
 Wake word note: "Vicktor" has no pretrained openWakeWord model, so Phase 2 detects it by VAD -> Whisper ->
 fuzzy match (~0.3 s STT on M4). A dedicated trained model can replace this later.
 

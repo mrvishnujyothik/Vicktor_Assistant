@@ -26,7 +26,7 @@ def main():
     am = AudioManager()
     if a.barge_in:
         am.config["barge_in"] = True
-    resp = Responder(am.config.get("claude_model", "claude-haiku-5-5"))
+    resp = Responder(am.config.get("claude_model", "claude-haiku-5-5"), persona=am.config.get("persona"))
     print(f"Mic: {am.input_device().name} | Speaker: {am.output_device().name} | "
           f"Brain: {'Claude' if resp.uses_claude else 'local rules (set ANTHROPIC_API_KEY in .env for Claude)'}")
     verifier = None
@@ -37,7 +37,7 @@ def main():
     else:
         print("Voice gate OFF (no enrolled profile - run scripts/enroll.py).")
     asst = Assistant(am, WhisperSTT(a.model), SileroVAD(), Speaker(am), resp, match_wake_word, verifier=verifier)
-    asst.speaker.say("Vicktor is ready.")
+    asst.speaker.say(resp.phrase("ready", "Vicktor is ready."))
     print("Ready. Say: 'Vicktor, what time is it?'")
     try:
         asst.run()

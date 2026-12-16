@@ -61,7 +61,7 @@ class Assistant:
             return
         if SLEEP_WORDS.search(command.lower()):
             self.active_until = 0.0
-            self._speak("Okay. Say Vicktor when you need me.")
+            self._speak(self.responder.phrase("sleep", "Okay. Say Vicktor when you need me."))
             return
         answer = self.responder.reply(command)
         self.log(f"vicktor: {answer}")

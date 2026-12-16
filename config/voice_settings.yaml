@@ -15,8 +15,11 @@ channels_in: 1
 block_ms: 30
 
 # --- Phase 3: speech output & conversation ---
-tts_voice: null              # null = macOS system voice; e.g. "Samantha", "Daniel", "Aman"
-tts_rate_wpm: 185
+tts_voice: Daniel                  # null = macOS system voice; e.g. "Samantha", "Daniel", "Aman"
+tts_rate_wpm: 165
+tts_pitch: 0.82            # <1 = deeper
+tts_effect: doom           # doom | null  (armoured-mask resonance + throne-room reverb)
+persona: doom              # doom | null  (how Vicktor words its replies)
 barge_in: false              # true = speaking stops when you talk over it (best with hardware echo
                              # cancellation, e.g. a speakerphone; on plain speakers it can self-trigger)
 follow_up_window_s: 8        # after a reply, no wake word needed for this long

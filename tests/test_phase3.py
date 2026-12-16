@@ -134,3 +134,23 @@ def test_muted_while_speaking_and_barge_in():
 def test_real_synth_produces_audio():
     y = synth("Hello from Vicktor.")
     assert y.dtype == np.float32 and len(y) > 22050 * 0.5 and np.abs(y).max() > 0.05
+
+
+def test_doom_persona_replies():
+    r = Responder(client=None, now=NOW, persona="doom")
+    assert r.local("what time is it") == "Doom permits you to know the hour. It is 3:05 PM."
+    assert "Doom" in r.reply("explain relativity")  # no key -> in-character fallback
+    assert r.phrase("ready", "x") == "Doom is ready."
+    assert Responder(client=None, now=NOW).phrase("ready", "x") == "x"
+
+
+def test_doom_effect_deepens_and_stays_bounded():
+    from backend.voice.voice_effects import doom, resample
+    sr = 22050
+    t = np.arange(sr) / sr
+    x = (0.4 * np.sin(2 * np.pi * 200 * t)).astype(np.float32)
+    assert len(resample(x, 1.25)) == int(len(x) * 1.25)
+    y = doom(x, sr)
+    assert y.dtype == np.float32 and np.abs(y).max() <= 0.91 and len(y) > len(x)
+    f = lambda a: np.abs(np.fft.rfft(a[:sr]))[:1000].argmax()
+    assert f(resample(x, 1.25)) < f(x)  # pitch down
