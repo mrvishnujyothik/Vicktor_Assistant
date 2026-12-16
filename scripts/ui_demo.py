@@ -9,6 +9,9 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from backend.util import safe_subprocess  # noqa: E402
+
+safe_subprocess.install()      # no fork(): avoids the libomp/PyTorch atfork crash on macOS
 from backend.api.events import EventBus  # noqa: E402
 from backend.api.server import create_app, serve, start_system_monitor  # noqa: E402
 

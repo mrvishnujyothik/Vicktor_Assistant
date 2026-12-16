@@ -6,6 +6,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .ml_lock import ML_LOCK
+
 
 VOCAB = ("Vicktor, Doom, Master Vishnu. Vicktor, open Safari. Doom, ask Claude to fix the failing tests. "
          "Set the volume to thirty. Take a screenshot. VAPT, API, GitHub, Claude Code.")
@@ -33,6 +35,10 @@ class WhisperSTT:
         self.model = WhisperModel(model, device="cpu", compute_type="int8")
 
     def transcribe(self, audio: np.ndarray) -> Transcript:
+        with ML_LOCK:
+            return self._transcribe(audio)
+
+    def _transcribe(self, audio: np.ndarray) -> Transcript:
         t0 = time.time()
         segs, info = self.model.transcribe(
             normalize_peak(audio.astype(np.float32)), language=self.language, beam_size=3,

@@ -7,6 +7,9 @@ import webbrowser
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from backend.util import safe_subprocess  # noqa: E402
+
+safe_subprocess.install()      # no fork(): avoids the libomp/PyTorch atfork crash on macOS
 from backend.intelligence.response_generator import Responder, load_env  # noqa: E402
 from backend.automation.agent_runner import AgentRunner  # noqa: E402
 from backend.automation.mac_controller import MacController  # noqa: E402

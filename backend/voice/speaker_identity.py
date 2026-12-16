@@ -11,6 +11,8 @@ from typing import List, Optional
 
 import numpy as np
 
+from .ml_lock import ML_LOCK
+
 SR = 16000
 MIN_SECONDS = 1.0   # shorter clips give unreliable embeddings
 DATA = Path(__file__).resolve().parents[2] / "data"
@@ -28,6 +30,10 @@ class SpeakerEncoder:
             source="speechbrain/spkrec-ecapa-voxceleb", savedir=str(savedir), run_opts={"device": "cpu"})
 
     def embed(self, audio: np.ndarray) -> np.ndarray:
+        with ML_LOCK:
+            return self._embed(audio)
+
+    def _embed(self, audio: np.ndarray) -> np.ndarray:
         x = self._torch.from_numpy(audio.astype(np.float32))[None, :]
         with self._torch.no_grad():
             e = self.model.encode_batch(x).squeeze().cpu().numpy()

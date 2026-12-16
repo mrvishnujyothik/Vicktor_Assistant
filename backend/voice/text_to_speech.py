@@ -13,6 +13,8 @@ from typing import Iterable, Iterator, Optional
 
 import numpy as np
 
+from .ml_lock import ML_LOCK
+
 from .audio_manager import AudioManager
 
 
@@ -59,6 +61,11 @@ def piper_available(name: str) -> bool:
 
 
 def synth_piper(text: str, name: str, rate: int = 160, sr: int = 44100) -> np.ndarray:
+    with ML_LOCK:
+        return _synth_piper(text, name, rate, sr)
+
+
+def _synth_piper(text: str, name: str, rate: int = 160, sr: int = 44100) -> np.ndarray:
     """Neural TTS (Piper). Far less robotic than `say`; rate maps to length_scale (160 wpm = 1.0)."""
     from piper import PiperVoice, SynthesisConfig
     if name not in _PIPER:

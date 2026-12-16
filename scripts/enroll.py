@@ -8,6 +8,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from backend.util import safe_subprocess  # noqa: E402
+
+safe_subprocess.install()      # no fork(): avoids the libomp/PyTorch atfork crash on macOS
 from backend.security.secrets_manager import get_fernet  # noqa: E402
 from backend.voice.audio_manager import AudioManager  # noqa: E402
 from backend.voice.speaker_identity import MIN_SECONDS, ProfileStore, SpeakerEncoder, enroll  # noqa: E402
