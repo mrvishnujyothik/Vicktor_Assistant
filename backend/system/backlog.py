@@ -84,6 +84,7 @@ class Backlog:
         cur.occurrences += max(1, found.occurrences)
         cur.last_seen = self._stamp()
         cur.evidence = found.evidence[:6]                                    # the freshest evidence replaces the old
+        cur.title, cur.suspected_cause, cur.proposed_solution, cur.expected_benefit = found.title, found.suspected_cause, found.proposed_solution, found.expected_benefit
         if SEVERITY[found.severity] > SEVERITY[cur.severity]:
             cur.severity = found.severity
         if cur.status in ("closed", "deployed"):                             # it came back: reopen it and say so

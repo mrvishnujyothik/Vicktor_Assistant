@@ -234,3 +234,12 @@ def test_room_chatter_never_counts_toward_the_unsure_rate(stack):
     utt(tel, 12, "ok")
     assert d.run() == []
     assert "0 things" not in Insights(tel, d.b, d, clock=lambda: NOW).report() or True
+
+
+def test_a_new_sighting_refreshes_the_wording_but_not_the_status(stack):
+    _, bl, _, _ = stack
+    i = bl.upsert(issue())
+    bl.set_status(i.id, "investigating", note="looking")
+    newer = issue(sev="medium"); newer.title = "Better worded title"
+    bl.upsert(newer)
+    assert i.title == "Better worded title" and i.status == "investigating" and i.note == "looking"
