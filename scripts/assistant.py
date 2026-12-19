@@ -70,6 +70,11 @@ def main():
     start = am.config.get("default_persona", "vicktor")
     training = TrainingStore()
     memory, metrics = MemoryStore(), Metrics()
+    hs_url = str(am.config.get("hindsight_url") or "")
+    if hs_url:                                       # Hindsight on top of the old store; the old store stays the fallback
+        from backend.memory.hindsight_memory import HindsightMemory
+        memory = HindsightMemory(memory, hs_url, bank=str(am.config.get("hindsight_bank", "vicktor")))
+        print(f"Memory: Hindsight at {hs_url} (falls back to the built-in memory if it is not running)")
     resp = Responder(am.config.get("claude_model", "claude-haiku-5-5"), persona=start,
                      persona_models={"doom": am.config["doom_model"]} if am.config.get("doom_model") else None,
                      address_as=am.config.get("address_as"), address_every=int(am.config.get("address_every", 10)), brain=am.config.get("brain", "auto"),
@@ -112,6 +117,8 @@ def main():
     stt = build_stt(am.config, a.model, usage, on_event=lambda k, w: metrics.event("error" if k == "stt_error" else "recovery", w))
     asst = Assistant(am, stt, SileroVAD(), speaker, resp, match_persona, verifier=verifier,
                      automation=None if a.no_automation else mac, audit=AuditLog(), bus=bus, memory=memory, metrics=metrics, usage=usage)
+    if hasattr(memory, "idle_since"):
+        memory.idle_since = asst.idle_for              # Hindsight remembers only while you are quiet
     ReminderScheduler(reminders, asst.reminder_due).start()          # spoken or shown when a reminder you set comes due
     if bus is not None:
         token = load_or_create(root_dir / "data" / "ui_token")     # stable across restarts
@@ -149,7 +156,6 @@ def main():
         asst.run()
     except KeyboardInterrupt:
         asst.stop()
-
 
 if __name__ == "__main__":
     main()

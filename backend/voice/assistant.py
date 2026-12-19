@@ -318,7 +318,12 @@ class Assistant:
         self.log(f"[persona: {key}]")
         self._emit("persona", value=key)
 
+    def idle_for(self) -> float:
+        """Seconds since the room last made a sound the assistant heard."""
+        return self.clock() - getattr(self, "_last_heard_t", -1e9)
+
     def handle(self, h: Heard) -> None:
+        self._last_heard_t = self.clock()                      # anything heard, wanted or not: background work waits until it is quiet
         now = self.clock()
         in_conversation = now < self.active_until
         owner_like = bool(h.speaker) or h.speaker_status in ("verified", "uncertain", "too_short") or \
@@ -810,6 +815,8 @@ class Assistant:
                 self._emit("privacy", value=self.privacy_fn() if self.privacy_fn else {"usage": self.usage.summary()})
         if unsure and hasattr(self.responder, "unsure_next"):
             self.responder.unsure_next = True                   # Claude is told to ask 'Did you mean…?' rather than guess
+        if self.memory is not None and hasattr(self.memory, "observe"):
+            self.memory.observe(command)                        # background, only when you are quiet; never on the speaking path
         routed: list = []
         norm_cmd = re.sub(r"\s+", " ", re.sub(r"[^\w\s']", " ", command.lower())).strip()
         stream = (self.responder.reply_stream(command) if hasattr(self.responder, "reply_stream")
