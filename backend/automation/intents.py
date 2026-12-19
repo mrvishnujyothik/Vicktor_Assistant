@@ -106,12 +106,14 @@ def parse(text: str) -> Optional[Action]:
                 r"what (?:went wrong|mistakes did you make|did you get wrong)(?: today| lately| this week)?|find out why your (?:responses|answers) are (?:inaccurate|wrong|slow)|"
                 r"(?:review|check) your (?:own )?performance)\b", t):
         return Action("performance", SAFE, {"which": "report"}, "reviewing my own performance")
+    if re.match(r"^(?:what (?:can(?:'| )?t|cannot|can not) you (?:measure|detect|see|tell|judge) about yourself|what are your blind spots|what (?:do|did) you not know about your own performance)\b", t):
+        return Action("performance", SAFE, {"which": "blind"}, "listing what I cannot measure about myself")
     if re.match(r"^(?:show|read|list|what(?:'s| is| are)) (?:me )?(?:your |my |the )?(?:improvement )?(?:backlog|open issues|weaknesses|known problems|known issues)\b", t):
         return Action("performance", SAFE, {"which": "backlog"}, "reading my improvement backlog")
     if re.match(r"^(?:what (?:can|all can) you do|what are your (?:capabilities|abilities|features|skills)|what (?:do you|can you) (?:really )?(?:know how to )?do|"
                 r"list (?:your )?(?:capabilities|abilities|features)|show (?:me )?(?:your )?(?:capabilities|abilities))\b", t):
         return Action("capabilities", SAFE, {"which": "all"}, "checking what I can do")
-    if re.match(r"^(?:what (?:can'?t|cannot|can not) you do|what are your (?:limits|limitations|weaknesses)|what (?:don'?t|do not) you (?:know|do)|"
+    if re.match(r"^(?:what (?:can(?:'| )?t|cannot|can not) you do|what are your (?:limits|limitations|weaknesses)|what (?:don(?:'| )?t|do not) you (?:know|do)|"
                 r"what (?:is|isn'?t) (?:not )?working|what is broken|show (?:me )?(?:your )?(?:limits|limitations))\b", t):
         return Action("capabilities", SAFE, {"which": "limits"}, "checking my limits")
     m = re.match(r"^(?:can|could|do) you (?:really )?(?:understand |speak |recogni[sz]e |read |use |access |send |post )?(kannada|gmail|email|github|social media)\b", t)

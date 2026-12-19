@@ -462,7 +462,7 @@ class MacController:
         """Real numbers from the recorded telemetry; first line spoken, the rest shown."""
         if self.insights is None:
             return "I'm not recording my performance yet, so I can't judge it."
-        return self.insights.backlog_text() if which == "backlog" else self.insights.report()
+        return {"backlog": self.insights.backlog_text, "blind": self.insights.blind_spots_text}.get(which, self.insights.report)()
 
     def do_capabilities(self, which: str = "all") -> str:
         """Answers from the checked registry, never from memory: first line is spoken, the rest is shown on screen."""

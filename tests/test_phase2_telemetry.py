@@ -80,11 +80,13 @@ def issue(fp="voice:x", sev="medium", **kw):
 
 def test_the_same_problem_adds_evidence_instead_of_a_duplicate(stack):
     _, bl, _, t = stack
-    a = bl.upsert(issue())
+    a = bl.upsert(issue(occurrences=5))
     t[0] += 3600
-    b = bl.upsert(issue(sev="high"))
-    assert a is b and len(bl.issues) == 1 and b.occurrences == 2 and b.severity == "high" and b.id == "ISS-001"
-    assert Backlog(bl.path).issues["voice:x"].occurrences == 2                      # survives a restart
+    b = bl.upsert(issue(sev="high", occurrences=8))
+    again = bl.upsert(issue(sev="high", occurrences=8))                             # the same check run twice adds nothing: occurrences are events, not runs
+    assert a is b is again and len(bl.issues) == 1 and b.occurrences == 8 and b.severity == "high" and b.id == "ISS-001"
+    assert Backlog(bl.path).issues["voice:x"].occurrences == 8                      # survives a restart
+    assert bl.upsert(issue(sev="low", occurrences=8)).severity == "low"             # and the latest evidence can also lower the severity
 
 
 def test_statuses_follow_the_allowed_order_and_nothing_reaches_deployed_by_itself(stack):
@@ -174,8 +176,8 @@ def test_action_failures_recall_misses_brain_fallback_and_resources(stack):
 
 def test_a_rule_that_crashes_does_not_hide_the_others(stack, monkeypatch):
     tel, _, d, _ = stack
-    for _ in range(3):
-        tel.on_event({"type": "action", "kind": "x", "describe": "d", "result": "That failed: OSError."})
+    for n in range(3):
+        tel.on_event({"type": "action", "kind": "x", "describe": f"d{n}", "result": "That failed: OSError."})
     monkeypatch.setattr(d, "unsure_speech", lambda s: 1 / 0)
     assert [i.fingerprint for i in d.run()] == ["execution:x-fails"]
 
@@ -232,7 +234,7 @@ def test_room_chatter_never_counts_toward_the_unsure_rate(stack):
     for _ in range(40):                                                  # the TV: heard, low quality, never addressed to me
         tel.on_event({"type": "heard", "text": "so yeah", "accepted": False, "woke": False, "speaker": "unknown", "score": 0.1, "status": "unknown", "typed": False, "quality": "low"})
     utt(tel, 12, "ok")
-    assert d.run() == []
+    assert [i.fingerprint for i in d.run()] == ["voice:room-audio"]                  # the chatter is reported as room noise, never as my hearing you badly
     assert "0 things" not in Insights(tel, d.b, d, clock=lambda: NOW).report() or True
 
 

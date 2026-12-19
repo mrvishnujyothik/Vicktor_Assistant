@@ -45,11 +45,12 @@ class HindsightMemory:
 
     def __init__(self, store, url: str, bank: str = "vicktor", recall_timeout: float = 0.8, limit: int = 4, quiet_s: float = 8.0,
                  idle_since: Optional[Callable[[], float]] = None, clock: Callable[[], float] = time.monotonic,
-                 opener: Optional[Callable] = None, start_worker: bool = True):
+                 opener: Optional[Callable] = None, start_worker: bool = True, metrics=None):
         self._store, self.url, self.bank = store, url.rstrip("/"), bank
         self.recall_timeout, self.limit, self.quiet_s = recall_timeout, limit, quiet_s
         self.idle_since, self.clock = idle_since, clock
         self._open = opener or gateway.open_request
+        self.metrics = metrics                # optional: recall time and failures are measured, so slowness shows up as evidence
         self._fails, self._off_until = 0, 0.0
         self._q: "queue.Queue[str]" = queue.Queue(maxsize=50)
         self.stats = {"recalls": 0, "recall_ms": [], "retained": 0, "skipped": 0, "errors": 0}
@@ -73,6 +74,8 @@ class HindsightMemory:
     def _failed(self) -> None:
         self._fails += 1
         self.stats["errors"] += 1
+        if self.metrics is not None:
+            self.metrics.event("error", "long-term memory request failed")
         if self._fails >= 3:                 # stop asking for a minute; the old memory carries on alone
             self._off_until, self._fails = self.clock() + 60.0, 0
 
@@ -88,6 +91,8 @@ class HindsightMemory:
             self._failed()
             return []
         self.stats["recalls"] += 1
+        if self.metrics is not None:
+            self.metrics.record("memory_recall", self.clock() - t0)
         self.stats["recall_ms"] = (self.stats["recall_ms"] + [round((self.clock() - t0) * 1000)])[-50:]
         seen, out = set(), []
         for r in d.get("results", []):

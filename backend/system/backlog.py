@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 CATEGORIES = ("intelligence", "memory", "voice", "execution", "performance")
-SEVERITY = {"low": 1, "medium": 2, "high": 3, "critical": 4}
+SEVERITY = {"info": 0.5, "low": 1, "medium": 2, "high": 3, "critical": 4}       # info: worth knowing, not a fault
 STATUSES = ("open", "investigating", "proposed", "sandbox", "tested", "deployed", "closed", "blocked_by_policy")
 ALLOWED = {"open": {"investigating", "proposed", "closed", "blocked_by_policy"}, "investigating": {"open", "proposed", "closed", "blocked_by_policy"},
            "proposed": {"investigating", "sandbox", "closed", "blocked_by_policy"}, "sandbox": {"tested", "proposed", "closed"},
@@ -32,17 +32,22 @@ class Issue:
     proposed_solution: str
     expected_benefit: str
     cost: int = 2                                   # 1 small config change .. 5 large engineering; a fixed estimate per rule, not a guess per run
+    impact: float = 0.0                             # share of the relevant events this affects, 0..1, measured from the evidence (0 when it cannot be)
+    risk: int = 0                                   # risk of the proposed fix: 0 none, 1 changes behaviour, 2 touches the voice gate or stored data, 3 touches security
     id: str = ""
     status: str = "open"
     occurrences: int = 1
     first_seen: str = ""
     last_seen: str = ""
     test_results: str = "not tested"
+    current: bool = True                            # False when the latest check no longer sees it: it stays on record but stops ranking
     note: str = ""
 
     def priority(self) -> float:
-        """User impact x how often it happens, divided by what it costs to fix."""
-        return round(SEVERITY[self.severity] * (1 + math.log1p(self.occurrences)) / max(1, self.cost), 2)
+        """How much it hurts you (severity, and the measured share of events it touches), times how often it happens (damped, so 800 harmless
+        events never outrank 20 harmful ones),
+        divided by what the fix costs plus how risky the fix is. Reliability is carried by severity: wrong actions rank above slowness."""
+        return round(SEVERITY[self.severity] * (1 + self.impact) * (1 + 0.25 * math.log1p(self.occurrences)) / max(1, self.cost + self.risk), 2)
 
 
 class Backlog:
@@ -81,12 +86,13 @@ class Backlog:
             self.issues[found.fingerprint] = found
             self._save()
             return found
-        cur.occurrences += max(1, found.occurrences)
+        cur.occurrences = max(cur.occurrences, found.occurrences)        # events in the evidence, never the number of times the check was run
+        cur.current = True
         cur.last_seen = self._stamp()
         cur.evidence = found.evidence[:6]                                    # the freshest evidence replaces the old
         cur.title, cur.suspected_cause, cur.proposed_solution, cur.expected_benefit = found.title, found.suspected_cause, found.proposed_solution, found.expected_benefit
-        if SEVERITY[found.severity] > SEVERITY[cur.severity]:
-            cur.severity = found.severity
+        cur.impact, cur.risk, cur.cost = found.impact, found.risk, found.cost
+        cur.severity = found.severity                                        # the latest evidence decides how serious it is, up or down
         if cur.status in ("closed", "deployed"):                             # it came back: reopen it and say so
             cur.status, cur.note = "open", f"Seen again on {cur.last_seen} after being {cur.status}."
         self._save()
@@ -107,12 +113,28 @@ class Backlog:
         return issue
 
     def open_issues(self) -> List[Issue]:
-        return sorted((i for i in self.issues.values() if i.status not in ("closed", "deployed")), key=lambda i: -i.priority())
+        return sorted((i for i in self.issues.values() if i.status not in ("closed", "deployed") and i.current), key=lambda i: -i.priority())
+
+    def mark_unseen(self, seen: set) -> int:
+        """After a full check: an issue nobody re-detected is not deleted (that would hide a flaw that may come back) but it stops ranking.
+        An issue someone is already working on (investigating or later) is left alone."""
+        n = 0
+        for i in self.issues.values():
+            if i.status == "open" and i.current and i.fingerprint not in seen:
+                i.current, n = False, n + 1
+                i.note = f"Not seen in the check on {self._stamp()}."
+        if n:
+            self._save()
+        return n
+
+    def quiet_issues(self) -> List[Issue]:
+        return [i for i in self.issues.values() if not i.current and i.status == "open"]
 
     def text(self, limit: int = 5) -> str:
         top = self.open_issues()
         if not top:
             return "Nothing is open in my improvement backlog."
-        first = f"{len(top)} open issue{'s' if len(top) != 1 else ''}. The most important: {top[0].title}."
-        rows = "\n".join(f"- {i.id} [{i.severity}, seen {i.occurrences}x, {i.status}] {i.title}" for i in top[:limit])
+        quiet = len(self.quiet_issues())
+        first = f"{len(top)} open issue{'s' if len(top) != 1 else ''}. The most important: {top[0].title}." + (f" ({quiet} older one{'s' if quiet != 1 else ''} no longer seen.)" if quiet else "")
+        rows = "\n".join(f"- {i.id} [{i.severity}, seen {i.occurrences}x, {i.status}, priority {i.priority()}] {i.title}" for i in top[:limit])
         return first + "\n" + rows

@@ -83,13 +83,14 @@ def main():
     telemetry = Telemetry(Path(__file__).resolve().parents[1] / "data" / "telemetry.db")
     telemetry.import_history(Path(__file__).resolve().parents[1] / "data" / "history.jsonl")      # once: real earlier sessions become evidence
     profile = OwnerProfile()
-    metrics.sink = telemetry.record_latency               # every timed stage is kept across sessions
+    metrics.sink = telemetry.record_latency
+    metrics.event_sink = telemetry.record_signal               # every timed stage is kept across sessions
     backlog = Backlog(Path(__file__).resolve().parents[1] / "data" / "backlog.json")
-    insights = Insights(telemetry, backlog, Detector(telemetry, backlog))
+    insights = Insights(telemetry, backlog, Detector(telemetry, backlog, memory=memory, profile=profile))
     hs_url = str(am.config.get("hindsight_url") or "")
     if hs_url:                                       # Hindsight on top of the old store; the old store stays the fallback
         from backend.memory.hindsight_memory import HindsightMemory
-        memory = HindsightMemory(memory, hs_url, bank=str(am.config.get("hindsight_bank", "vicktor")))
+        memory = HindsightMemory(memory, hs_url, bank=str(am.config.get("hindsight_bank", "vicktor")), metrics=metrics)
         print(f"Memory: Hindsight at {hs_url} (falls back to the built-in memory if it is not running)")
     root_dir = Path(__file__).resolve().parents[1]
     live = {"backup_ok": False}

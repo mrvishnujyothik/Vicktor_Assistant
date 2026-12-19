@@ -14,6 +14,7 @@ tel, bl = Telemetry(root / "telemetry.db"), Backlog(root / "backlog.json")
 tel.import_history(root / "history.jsonl")
 days = float(sys.argv[1]) if len(sys.argv) > 1 else 1.0
 print(Insights(tel, bl, Detector(tel, bl)).report(days))
+ins = Insights(tel, bl, Detector(tel, bl))
 for i in bl.open_issues():
     print(f"\n{i.id}  [{i.severity}] {i.title}   (priority {i.priority()}, seen {i.occurrences}x, status {i.status})")
     for e in i.evidence:
@@ -21,3 +22,5 @@ for i in bl.open_issues():
     print("   cause:   ", i.suspected_cause)
     print("   proposal:", i.proposed_solution)
     print("   benefit: ", i.expected_benefit)
+    print(f"   priority: {i.priority()}  (severity {i.severity}, impact {round(100 * i.impact)}%, seen {i.occurrences}x, cost {i.cost}, risk {i.risk})")
+print("\n" + ins.blind_spots_text())

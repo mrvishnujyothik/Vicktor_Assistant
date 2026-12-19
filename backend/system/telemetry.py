@@ -95,11 +95,17 @@ class Telemetry:
                 v = ev.get("value") or {}
                 self.record_event("brain", "ok" if v.get("ok", True) else "degraded", detail=v.get("detail", ""))
             elif t == "reply":
-                self.record_event("reply", "", ev.get("persona", ""))
+                self.record_event("reply", "", ev.get("persona", ""), text=ev.get("text", ""))
+            elif t == "note" and str(ev.get("text", "")).startswith("Interrupted"):
+                self.record_event("interrupt", "", text=ev.get("text", ""))
             elif t == "system":
                 self.record_resources(float(ev.get("cpu", 0)), float(ev.get("mem", 0)))
         except Exception:                                            # noqa: BLE001
             pass
+
+    def record_signal(self, kind: str, what: str) -> None:
+        """Errors and recoveries from the Metrics object (the voice pipeline's own failure counters)."""
+        self.record_event(kind, "", what=what)
 
     def attach(self, bus) -> Callable[[], None]:
         return bus.subscribe(self.on_event)

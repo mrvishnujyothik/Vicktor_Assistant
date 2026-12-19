@@ -46,8 +46,13 @@ class Insights:
             rows.append(f"- speech recognition (n={stt['n']}): p50 {stt['p50']} s, p95 {stt['p95']} s")
         if cl:
             rows.append(f"- Claude's first words (n={cl['n']}): p50 {cl['p50']} s, p95 {cl['p95']} s")
-        rows += [f"- {i.id} [{i.severity}, seen {i.occurrences}x, {i.status}] {i.title}" for i in top[:5]]
+        rows += [f"- {i.id} [{i.severity}, seen {i.occurrences}x, {i.status}, priority {i.priority()}] {i.title}" for i in top[:5]]
         return first + ("\n" + "\n".join(rows) if rows else "")
+
+    def blind_spots_text(self) -> str:
+        from .detector import Detector
+        return (f"There are {len(Detector.BLIND_SPOTS)} things about myself I cannot measure yet.\n"
+                + "\n".join(f"- {what}: {why}" for what, why in Detector.BLIND_SPOTS))
 
     def backlog_text(self) -> str:
         return self.b.text()
