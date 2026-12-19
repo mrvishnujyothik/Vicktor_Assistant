@@ -27,10 +27,10 @@ MAX_COMPRESSION = 2.4      # repetitive loops
 LOW_CONFIDENCE = 0.5       # below this the assistant should ask "did you mean" instead of acting
 
 
-def normalize_peak(audio: np.ndarray, target: float = 0.6, max_gain: float = 8.0) -> np.ndarray:
+def normalize_peak(audio: np.ndarray, target: float = 0.6, max_gain: float = 24.0, floor: float = 0.006) -> np.ndarray:
     """Bring quiet / distant speech up to a healthy level for recognition (never boosts silence into noise)."""
     peak = float(np.max(np.abs(audio))) if audio.size else 0.0
-    if peak < 0.01:
+    if peak < floor:                     # below this it is room noise, not a quiet voice: boosting it would only invent words
         return audio
     return (audio * min(max_gain, target / peak)).astype(np.float32)
 

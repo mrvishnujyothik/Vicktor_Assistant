@@ -1,0 +1,11 @@
+# Example DOOM policy. Copy it BY HAND to ~/.doom-policy/policy.yaml, then pin and lock it (commands in docs/BOUNDARIES.md).
+# Nothing in this project can create or edit the real file. The billing and payment block is compiled in and cannot be loosened here.
+version: 1
+allowed_hosts:            # the only hosts the program may call itself. Unknown means blocked.
+  - 127.0.0.1
+  - localhost
+  - "::1"
+extra_blocked_domains: [] # added to the built-in payment and billing list
+github_allowed_repo: ""   # "owner/name" of the ONE repository a fine-grained token may reach. Empty: no GitHub token is accepted
+allowed_project_dirs:
+  - "~/Claude Code/Vicktor AI voice operating"

@@ -8,6 +8,8 @@ import os
 import re
 import subprocess
 import urllib.parse
+
+from backend.policy import gateway
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
@@ -28,7 +30,7 @@ class MacController:
     def __init__(self, approved_dirs: Optional[List[Path]] = None, projects: Optional[Dict[str, str]] = None,
                  run: Callable = subprocess.run, apps: Optional[List[str]] = None,
                  on_stop: Optional[Callable[[], None]] = None, now: Callable = dt.datetime.now,
-                 agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, training=None, reminders=None,
+                 agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, training=None, reminders=None, capabilities=None,
                  exchange: Optional[Callable[[], list]] = None, memory=None, search_dirs: Optional[List[Path]] = None):
         self.approved = [Path(p).expanduser().resolve() for p in (approved_dirs or
                          [HOME / "Documents", HOME / "Desktop", HOME / "Downloads", HOME / "Pictures"])]
@@ -41,6 +43,7 @@ class MacController:
         self.reminders = reminders
         self.agent, self.notify = agent, notify
         self.improver, self.training, self.exchange = improver, training, exchange or (lambda: [])
+        self.capabilities = capabilities
 
     # -- helpers -----------------------------------------------------------
     def installed_apps(self) -> List[str]:
@@ -54,16 +57,19 @@ class MacController:
 
     def protected_reason(self, act) -> Optional[str]:
         """If `act` would quit a protected app, say so now (before any yes/no question is asked)."""
-        if getattr(act, "kind", "") != "quit_app":
+        if getattr(act, "kind", "") not in ("quit_app", "open_app"):
             return None
-        name = self.find_app(act.params.get("app", ""))
-        if name and name.lower() in PROTECTED_QUIT:
+        spoken = act.params.get("app", "")
+        name = self.find_app(spoken)
+        if name is None:                                   # a misheard word ("nail") must not become a yes/no question
+            return f"I couldn't find an app called {spoken.strip(' .,!?')}."
+        if act.kind == "quit_app" and name.lower() in PROTECTED_QUIT:
             return f"{name} is protected, so I can't close it."
         return None
 
     def find_app(self, spoken: str) -> Optional[str]:
         apps = {a.lower(): a for a in self.installed_apps()}
-        s = spoken.lower().strip()
+        s = spoken.lower().strip(" .,!?;:'\"")
         if s in apps:
             return apps[s]
         if len(s) < 3:
@@ -124,11 +130,20 @@ class MacController:
             url = "https://" + url
         if urllib.parse.urlparse(url).scheme not in ("http", "https"):
             return "I only open web addresses."
+        try:
+            gateway.check_browse(url)
+        except gateway.Blocked as e:
+            return f"I won't open that: {e.reason}."
         self._ok("open", url)
         return "Opened it in your browser."
 
     def do_web_search(self, query: str) -> str:
-        self._ok("open", "https://www.google.com/search?q=" + urllib.parse.quote_plus(query))
+        url = "https://www.google.com/search?q=" + urllib.parse.quote_plus(query)
+        try:
+            gateway.check_browse(url)
+        except gateway.Blocked as e:
+            return f"I won't open that: {e.reason}."
+        self._ok("open", url)
         return f"Searching for {query}."
 
     def do_volume(self, level=None, delta=None, mute=None) -> str:
@@ -351,8 +366,18 @@ class MacController:
         if self.memory is None:
             return "Memory isn't set up."
         rows = self.memory.all(3) if query == "recent" else self.memory.search(query, 3)
+        facts = []
+        if query != "recent" and hasattr(self.memory, "recall_facts"):      # things you said in conversation live in long-term memory
+            try:
+                facts = self.memory.recall_facts(query)[:3]
+            except Exception:                                              # noqa: BLE001
+                facts = []
+        if not rows and facts:
+            return "From our conversations: " + " ".join(f.rstrip(".") + "." for f in facts)
         if not rows:
             return "I don't have anything saved about that."
+        if facts:
+            return "Here's what I have. " + " ".join(f"Memory {r['id']}, {r['kind']}: {r['text']}." for r in rows) + " Also, from our conversations: " + " ".join(f.rstrip(".") + "." for f in facts)
         return "Here's what I have. " + " ".join(f"Memory {r['id']}, {r['kind']}: {r['text']}." for r in rows)
 
     def do_forget_memory(self, mem_id: int) -> str:
@@ -395,6 +420,24 @@ class MacController:
         self.training.add_feedback(note, self.exchange())
         n = len(self.training.pending_feedback())
         return f"Noted. That's {n} thing{'s' if n != 1 else ''} I'll work on when I improve myself."
+
+    def do_capabilities(self, which: str = "all") -> str:
+        """Answers from the checked registry, never from memory: first line is spoken, the rest is shown on screen."""
+        reg = self.capabilities
+        if reg is None:
+            return "I can't check my own abilities right now."
+        if which == "limits":
+            return reg.limitations()
+        if which != "all":
+            key = {"kannada": "stt_kn", "gmail": "email", "email": "email", "github": "github_ops", "social media": "social"}.get(which, which)
+            s = reg.detail(key)
+            if s is None:
+                return "I'm not sure about that, so I won't claim it."
+            what = {"available": "Yes.", "experimental": "Partly, and it is experimental.", "unavailable": "Not right now.", "planned": "No, that isn't built yet."}[s.status]
+            return f"{what} {s.cap.limitations or s.reason or s.cap.description}".strip()
+        st = reg.evaluate()
+        rows = "\n".join(f"- {s.cap.name}: {s.status}" + (f", last tested {s.last_ok}" if s.last_ok else "") for s in st)
+        return reg.summary() + "\n" + rows
 
     def do_self_improve(self, request: str = "") -> str:
         if self.improver is None:

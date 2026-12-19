@@ -5,7 +5,6 @@ import subprocess
 import sys
 import threading
 import time
-import webbrowser
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -20,6 +19,9 @@ from backend.memory.store import MemoryStore  # noqa: E402
 from backend.api.metrics import Metrics  # noqa: E402
 from backend.automation.mac_controller import MacController  # noqa: E402
 from backend.security.audit_logger import AuditLog  # noqa: E402
+from backend.policy import gateway  # noqa: E402
+from backend.policy.monitor import BoundaryMonitor  # noqa: E402
+from backend.system.capabilities import Registry, default_capabilities  # noqa: E402
 from backend.voice.assistant import Assistant  # noqa: E402
 from backend.voice.audio_manager import AudioManager  # noqa: E402
 from backend.security.secrets_manager import get_fernet  # noqa: E402
@@ -64,6 +66,9 @@ def main():
     p.add_argument("--open", action="store_true", help="open the dashboard in your browser")
     a = p.parse_args()
     load_env()
+    boundary = BoundaryMonitor(Path(__file__).resolve().parents[1], audit=AuditLog(), profile=Path(__file__).resolve().parents[1] / "data" / "browser-profile")
+    boundary.start()                      # policy file + credential audit now and every hour; fails closed
+    print("Boundaries:", "policy verified, self-improvement allowed" if boundary.daie_enabled else "SAFE MODE - " + boundary.reason)
     am = AudioManager()
     if a.barge_in:
         am.config["barge_in"] = True
@@ -75,13 +80,40 @@ def main():
         from backend.memory.hindsight_memory import HindsightMemory
         memory = HindsightMemory(memory, hs_url, bank=str(am.config.get("hindsight_bank", "vicktor")))
         print(f"Memory: Hindsight at {hs_url} (falls back to the built-in memory if it is not running)")
-    resp = Responder(am.config.get("claude_model", "claude-haiku-5-5"), persona=start,
+    root_dir = Path(__file__).resolve().parents[1]
+    live = {"backup_ok": False}
+
+    def _hindsight_up():
+        try:
+            return gateway.get(hs_url.rstrip("/") + "/health", timeout=0.6).status_code == 200, "the Hindsight server isn't running"
+        except Exception:                                                                            # noqa: BLE001
+            return False, "the Hindsight server isn't running"
+
+    def _measure():
+        st = metrics.summary()["stages"]
+        out = {}
+        if st.get("stt"):
+            out["stt_en"] = f"recognition median {st['stt']['p50']} s over {st['stt']['n']} utterances"
+        if st.get("claude_first"):
+            out["brain_claude"] = f"first words median {st['claude_first']['p50']} s, slowest 5% {st['claude_first']['p95']} s"
+        if st.get("first_audio"):
+            out["tts"] = f"first sound median {st['first_audio']['p50']} s over {st['first_audio']['n']} replies"
+        return out
+    registry = Registry(default_capabilities(root_dir, am.config, extra={
+        "ollama": lambda: (live["backup_ok"], "Ollama or its model isn't running"),
+        "hindsight": _hindsight_up if hs_url else (lambda: (False, "not configured")),
+        "boundaries": lambda: (boundary.state.ok, boundary.reason or "policy not verified"),
+        "self_improve": lambda: (boundary.daie_enabled, boundary.reason),
+        "voice_id": lambda: (__import__("importlib").util.find_spec("speechbrain") is not None and any((root_dir / "data" / "profiles").glob("*.vprof")), "no voice profile enrolled"),
+    }), root_dir / "data" / "capabilities.json", measurements=_measure)
+    resp = Responder(am.config.get("claude_model", "claude-haiku-5-5"), persona=start, self_knowledge=registry.prompt_block,
                      persona_models={"doom": am.config["doom_model"]} if am.config.get("doom_model") else None,
                      address_as=am.config.get("address_as"), address_every=int(am.config.get("address_every", 10)), brain=am.config.get("brain", "auto"),
                      persistent=bool(am.config.get("claude_persistent", True)), training=training)
     resp.warm()                            # start a warm Claude process per voice while the models load
     if am.config.get("backup_brain", "ollama") != "off":
         ok = resp.use_backup(model=am.config.get("backup_model", "qwen3.5:2b"))
+        live["backup_ok"] = bool(ok)
         print(f"Backup brain (when Claude's allowance runs out): {'local ' + resp.backup_name if ok else 'not available (is Ollama running with ' + resp.backup_name + '?)'}")
     if am.input_device() is None:
         def _waiting(t):
@@ -100,7 +132,7 @@ def main():
     reminders = ReminderStore(root / "data" / "reminders.db")
     search_dirs = [Path(d).expanduser() for d in (am.config.get("file_search_dirs") or [])]
     mac = MacController(search_dirs=search_dirs, projects={"vicktor": str(root), **(am.config.get("projects") or {})}, agent=AgentRunner(),
-                        improver=SelfImprover(), training=training, reminders=reminders, exchange=lambda: resp.history[-2:], memory=memory)
+                        improver=SelfImprover(enabled=lambda: (boundary.daie_enabled, boundary.reason)), capabilities=registry, training=training, reminders=reminders, exchange=lambda: resp.history[-2:], memory=memory)
     speaker = Speaker(am)
     speaker.set_persona(PERSONAS[start])
     speaker.warm(PERSONAS.values())        # pre-load both voices: switching Vicktor <-> Doom is instant
@@ -143,7 +175,7 @@ def main():
         url = f"http://127.0.0.1:{a.ui_port}/?token={token}"
         print(f"Dashboard: {url}")
         if a.open:
-            webbrowser.open(url)
+            gateway.open_in_browser(url)
     if not asst.strict:
         asst.speaker.say(resp.phrase("ready", "Vicktor is ready."))
     if asst.strict:

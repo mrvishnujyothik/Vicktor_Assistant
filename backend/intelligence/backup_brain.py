@@ -13,6 +13,8 @@ import threading
 import time
 from typing import Iterator, List, Optional
 
+from backend.policy import gateway
+
 LIMIT_RX = re.compile(r"usage limit|rate[ _-]?limit|limit reached|hit your limit|reached your limit|out of (?:credits|usage|tokens|messages)|quota|"
                       r"credit balance|too many requests|overloaded|capacity|\b429\b|\b529\b|resets? (?:at|in)|try again (?:later|after|in)", re.I)
 DEFAULT_PAUSE = 900.0          # seconds to leave Claude alone when the message gives no reset time
@@ -70,18 +72,16 @@ class OllamaClient:
 
     def available(self) -> bool:
         try:
-            import httpx
-            r = httpx.get(self.host + "/api/tags", timeout=0.8)
+            r = gateway.get(self.host + "/api/tags", timeout=0.8)
             return r.status_code == 200 and any(m.get("name") == self.model or m.get("model") == self.model for m in r.json().get("models", []))
         except Exception:
             return False
 
     def stream(self, model: str, system: str, messages: List[dict]) -> Iterator[str]:
-        import httpx
         msgs = [{"role": "system", "content": system}] + [{"role": m["role"], "content": m["content"]} for m in messages]
         body = {"model": self.model, "messages": msgs, "stream": True, "think": False, "keep_alive": "30m",
                 "options": {"num_predict": self.max_tokens, "temperature": 0.5}}
-        with httpx.stream("POST", self.host + "/api/chat", json=body, timeout=httpx.Timeout(self.timeout, connect=2.0)) as r:
+        with gateway.stream("POST", self.host + "/api/chat", json=body, timeout=self.timeout, connect=2.0) as r:
             with self._lock:
                 self._resp = r
             if r.status_code != 200:
@@ -104,8 +104,7 @@ class OllamaClient:
         """Load the model into memory in the background, so the first backup answer is not a 5-second cold start."""
         def go():
             try:
-                import httpx
-                httpx.post(self.host + "/api/generate", json={"model": self.model, "prompt": "", "keep_alive": "30m"}, timeout=30.0)
+                gateway.post(self.host + "/api/generate", json={"model": self.model, "prompt": "", "keep_alive": "30m"}, timeout=30.0)
             except Exception:
                 pass
         threading.Thread(target=go, daemon=True, name="backup-warm").start()

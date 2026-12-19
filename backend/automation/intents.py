@@ -96,6 +96,15 @@ def parse(text: str) -> Optional[Action]:
         return Action("list_reminders", SAFE, {}, "reading your reminders")
     if re.match(r"^(?:clear|cancel|delete|remove) (?:all )?(?:of )?(?:my |the )?reminders?\b", t):
         return Action("clear_reminders", CONFIRM, {}, "clear all your reminders")                                      # "don't open it", "not taking any action", "no, close it": never turned into an action
+    if re.match(r"^(?:what (?:can|all can) you do|what are your (?:capabilities|abilities|features|skills)|what (?:do you|can you) (?:really )?(?:know how to )?do|"
+                r"list (?:your )?(?:capabilities|abilities|features)|show (?:me )?(?:your )?(?:capabilities|abilities))\b", t):
+        return Action("capabilities", SAFE, {"which": "all"}, "checking what I can do")
+    if re.match(r"^(?:what (?:can'?t|cannot|can not) you do|what are your (?:limits|limitations|weaknesses)|what (?:don'?t|do not) you (?:know|do)|"
+                r"what (?:is|isn'?t) (?:not )?working|what is broken|show (?:me )?(?:your )?(?:limits|limitations))\b", t):
+        return Action("capabilities", SAFE, {"which": "limits"}, "checking my limits")
+    m = re.match(r"^(?:can|could|do) you (?:really )?(?:understand |speak |recogni[sz]e |read |use |access |send |post )?(kannada|gmail|email|github|social media)\b", t)
+    if m:
+        return Action("capabilities", SAFE, {"which": m.group(1)}, f"checking whether I can do {m.group(1)}")
     if re.search(r"\b(take|capture|grab) (a |the )?screenshot\b|\bscreenshot\b", t):
         return Action("screenshot", SAFE, describe="taking a screenshot")
     # -- shared memory (both assistants read and write the same notes) -------------------------------

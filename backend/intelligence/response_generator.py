@@ -41,12 +41,13 @@ class Responder:
     def __init__(self, model: str = "claude-haiku-5-5", client=None, now: Callable = dt.datetime.now,
                  persona: Optional[str] = None, persona_models: Optional[Dict[str, str]] = None,
                  address_as: Optional[str] = None, brain: str = "auto", persistent: bool = False, training=None,
-                 address_every: int = 10):
+                 address_every: int = 10, self_knowledge: Optional[Callable[[], str]] = None):
         self.model, self.now = model, now
         self.persona_models = persona_models or {}
         self.address_as = address_as
         self.address = AddressPolicy(address_as, every=address_every)
         self.training = training
+        self.self_knowledge = self_knowledge
         self.persona: Optional[Persona] = PERSONAS.get(persona or "")
         self.history: List[dict] = []  # shared across personas so follow-ups survive a switch
         self.history_limit = 40        # messages (~20 turns) of memory for long conversations
@@ -274,6 +275,11 @@ class Responder:
         system += SPEECH_NOTE
         if self.training is not None:
             system += self.training.prompt_block()
+        if self.self_knowledge is not None:
+            try:
+                system += self.self_knowledge()
+            except Exception:                              # noqa: BLE001  (never let the note break an answer)
+                pass
         return model, system
 
     def warm(self) -> None:

@@ -18,9 +18,9 @@ import queue
 import re
 import threading
 import time
-import urllib.request
 from typing import Callable, Optional
 
+from backend.policy import gateway
 from .store import _SECRET, strip_credentials
 
 # Worth remembering: a statement about you, your plans, preferences or decisions. Not a question, a command or small talk.
@@ -49,7 +49,7 @@ class HindsightMemory:
         self._store, self.url, self.bank = store, url.rstrip("/"), bank
         self.recall_timeout, self.limit, self.quiet_s = recall_timeout, limit, quiet_s
         self.idle_since, self.clock = idle_since, clock
-        self._open = opener or (lambda req, timeout: urllib.request.urlopen(req, timeout=timeout))
+        self._open = opener or gateway.open_request
         self._fails, self._off_until = 0, 0.0
         self._q: "queue.Queue[str]" = queue.Queue(maxsize=50)
         self.stats = {"recalls": 0, "recall_ms": [], "retained": 0, "skipped": 0, "errors": 0}
@@ -61,9 +61,9 @@ class HindsightMemory:
 
     # -- http -------------------------------------------------------------------------------------------------
     def _call(self, method: str, path: str, body: Optional[dict], timeout: float):
-        req = urllib.request.Request(f"{self.url}/v1/default/banks/{self.bank}{path}", method=method,
-                                     data=None if body is None else json.dumps(body).encode(),
-                                     headers={"Content-Type": "application/json"})
+        req = gateway.make_request(f"{self.url}/v1/default/banks/{self.bank}{path}", method=method,
+                                   data=None if body is None else json.dumps(body).encode(),
+                                   headers={"Content-Type": "application/json"})
         with self._open(req, timeout) as r:
             return json.loads(r.read() or b"{}")
 

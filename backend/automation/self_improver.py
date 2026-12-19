@@ -39,7 +39,8 @@ ALLOWED_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash(.venv/bin/pytest
                  "Bash(git status:*)", "Bash(git log:*)"]
 MAX_FILES, MAX_LINES = 20, 800
 SHARED = (".venv", "data/models")                    # symlinked into the workspace, never part of a change
-NEVER = (".venv", "node_modules", ".git", "data/")    # a change touching these is discarded outright
+NEVER = (".venv", "node_modules", ".git", "data/",    # a change touching these is discarded outright
+         "backend/policy/", "backend/security/audit_logger.py", "tests/test_boundaries.py", ".github/", "scripts/boundary_check.py")
 
 SYSTEM = (
     "You are improving the code of Vicktor, a local voice assistant, on behalf of its owner. Work only inside the "
@@ -72,18 +73,24 @@ class Outcome:
 class SelfImprover:
     def __init__(self, repo: Path = ROOT, state_dir: Optional[Path] = None, claude: Optional[Callable] = None,
                  popen: Callable = subprocess.Popen, binary: str = "claude", model: str = "sonnet",
-                 timeout: float = 900.0, test_timeout: float = 600.0, attempts: int = 2):
+                 timeout: float = 900.0, test_timeout: float = 600.0, attempts: int = 2,
+                 enabled: Optional[Callable[[], tuple]] = None):
         self.repo = Path(repo).resolve()
         self.state = Path(state_dir) if state_dir else self.repo / "data" / "self_improve"
         self._claude = claude or self._run_claude
         self._popen, self.binary, self.model = popen, binary, model
         self.timeout, self.test_timeout, self.attempts = timeout, test_timeout, attempts
+        self.enabled = enabled or (lambda: (True, ""))      # the boundary monitor switches this off (policy missing, payment data found)
         self.busy = False
         self.proc = None
         self.cancelled = False
 
     # ------------------------------------------------------------------ public
     def start(self, request: str, on_done: Callable[[str], None]) -> bool:
+        ok, why = self.enabled()
+        if not ok:
+            on_done("Self-improvement is switched off. " + why)
+            return True
         if self.busy:
             return False
         self.busy, self.cancelled = True, False
@@ -98,6 +105,9 @@ class SelfImprover:
 
     def improve(self, request: str) -> Outcome:
         """Blocking version (used by the CLI and the tests)."""
+        ok, why = self.enabled()
+        if not ok:
+            return Outcome("blocked", "Self-improvement is switched off. " + why)
         self.busy, self.cancelled = True, False
         try:
             return self._improve(request)
@@ -106,6 +116,9 @@ class SelfImprover:
 
     def approve(self) -> Outcome:
         """Merge the change that was held back for review."""
+        ok, why = self.enabled()
+        if not ok:
+            return Outcome("blocked", "Self-improvement is switched off. " + why)
         pend = self._read(self.state / "pending.json")
         if not pend:
             return Outcome("none", "There is no improvement waiting for approval.")
