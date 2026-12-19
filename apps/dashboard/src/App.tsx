@@ -1,23 +1,29 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api, type Result } from "./lib/api";
 import { useAssistant } from "./lib/useAssistant";
-import type { AssistantState } from "./lib/types";
+import type { AssistantState, Persona } from "./lib/types";
 import { Orb } from "./components/Orb";
 import { Conversation } from "./components/Conversation";
 import { Approval } from "./components/Approval";
 import { Panels } from "./components/Panels";
 
-const LABEL: Record<AssistantState, string> = {
-  starting: "Starting…", standby: "Silent", listening: "Listening", thinking: "Thinking…", speaking: "Speaking", muted: "Microphone muted",
+/** Short, calm status words. Vicktor is personal and warm; Doom is terse and exact. */
+const LABEL: Record<Persona, Record<AssistantState, string>> = {
+  vicktor: { starting: "One moment", standby: "Ready when you are", listening: "I’m listening", thinking: "Let me think", speaking: "Speaking", muted: "Microphone off" },
+  doom: { starting: "Initialising", standby: "Awaiting input", listening: "Listening", thinking: "Processing", speaking: "Responding", muted: "Microphone off" },
 };
+const OFFLINE_LABEL: Record<Persona, string> = { vicktor: "Not connected", doom: "Connection lost" };
 const HINT: Record<AssistantState, string> = {
   starting: "Loading voices and models.",
   standby: "Say “Hello Vicktor” or “Hello Doom”. Everything else is ignored.",
-  listening: "Awake. Talk normally; say “stop” to silence me.",
+  listening: "Talk normally. Say “stop” to silence me.",
   thinking: "Working on your request.",
   speaking: "Talk over me to interrupt.",
   muted: "The microphone is off. Typing still works.",
 };
+type Theme = "auto" | "light" | "dark";
+const NEXT_THEME: Record<Theme, Theme> = { auto: "light", light: "dark", dark: "auto" };
+const THEME_ICON: Record<Theme, string> = { auto: "◐", light: "☀", dark: "☾" };
 const SHORTCUTS: Array<[string, string]> = [
   ["M", "Mute / unmute the microphone"], ["Esc", "Emergency stop (inside the command box: clear it, then leave it)"],
   ["Shift + Esc", "Emergency stop, even while typing"], ["/", "Focus the command box"], ["?", "Show this list"],
@@ -34,6 +40,9 @@ export function App() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [help, setHelp] = useState(false);
   const [stuck, setStuck] = useState(false);
+  const [details, setDetails] = useState(false);
+  const [theme, setTheme] = useState<Theme>(() => (["light", "dark"].includes(localStorage.getItem("theme") || "") ? (localStorage.getItem("theme") as Theme) : "auto"));
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
   const input = useRef<HTMLInputElement>(null);
   const doom = view.persona === "doom";
   const name = doom ? "Doom" : "Vicktor";
@@ -54,6 +63,19 @@ export function App() {
     return false;
   }, [toast]);
 
+  const dark = theme === "auto" ? systemDark : theme === "dark";
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const on = () => setSystemDark(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  useEffect(() => {                                       // brand + theme are two attributes on <html>; every colour in styles.css derives from them
+    const el = document.documentElement;
+    el.dataset.persona = view.persona;
+    el.dataset.theme = dark ? "dark" : "light";
+  }, [view.persona, dark]);
+  useEffect(() => { localStorage.setItem("theme", theme); }, [theme]);
   useEffect(() => { document.title = `${name} Console`; }, [name]);
   useEffect(() => { localStorage.setItem("show-ignored", showIgnored ? "1" : "0"); }, [showIgnored]);
 
@@ -74,6 +96,7 @@ export function App() {
       const typing = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
       if (e.key === "Escape") {
         if (help) { setHelp(false); return; }
+        if (details) { setDetails(false); return; }
         if (typing && !e.shiftKey) {                  // in the box: Esc clears it, then leaves it. It never stops the assistant.
           if (text) setText(""); else (el as HTMLElement).blur();
           return;
@@ -87,7 +110,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [stop, mute, text, help]);
+  }, [stop, mute, text, help, details]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -116,6 +139,8 @@ export function App() {
         </div>
         <div className="hdr-right">
           {view.muted && <span className="conn bad">Mic muted</span>}
+          <button className="iconbtn" onClick={() => setTheme(NEXT_THEME[theme])} aria-label={`Theme: ${theme}. Switch to ${NEXT_THEME[theme]}`} title={`Theme: ${theme} (click to change)`}>{THEME_ICON[theme]}</button>
+          <button className="iconbtn" onClick={() => setDetails(true)} aria-label="Open details" aria-expanded={details} title="System details: audio, identity, tasks, this Mac">Details</button>
           <button className="iconbtn" onClick={() => setHelp(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
           <div className={`conn ${view.connected ? "ok" : "bad"}`} title={view.lastConnected ? `Last connected ${hhmm(view.lastConnected)}` : undefined}>
             {view.connected ? "Connected" : view.authFailed ? "Not authorised" : `Offline${view.lastConnected ? ` · last connected ${hhmm(view.lastConnected)}` : ""}`}
@@ -132,8 +157,8 @@ export function App() {
 
       <main>
         <section className="stage">
-          <Orb meter={meter} state={view.state} persona={view.persona} offline={offline} />
-          <div className={`status s-${offline ? "offline" : view.state}`} aria-live="polite">{offline ? "Offline" : LABEL[view.state]}</div>
+          <Orb meter={meter} state={view.state} persona={view.persona} offline={offline} dark={dark} />
+          <div className={`status s-${offline ? "offline" : view.state}`} aria-live="polite">{offline ? OFFLINE_LABEL[view.persona] : LABEL[view.persona][view.state]}</div>
           <div className="hint">{offline ? "Controls are unavailable until the connection is back." : HINT[view.state]}</div>
           <div className="controls">
             <button className={`btn ${view.muted ? "warnbtn" : "ghost"}`} onClick={mute} disabled={offline} aria-label={view.muted ? "Unmute mic" : "Mute mic"}
@@ -165,11 +190,20 @@ export function App() {
           </form>
         </section>
 
-        <Panels view={view} onPick={(t) => {
-          if (text.trim()) { toast("The command box isn’t empty — clear it first."); input.current?.focus(); return; }
-          setText(t); input.current?.focus();
-        }} />
       </main>
+
+      {details && (
+        <>
+          <div className="drawer-scrim" onClick={() => setDetails(false)} />
+          <aside className="drawer" role="dialog" aria-label="System details">
+            <div className="drawer-head"><span>Details</span><button className="iconbtn" onClick={() => setDetails(false)} aria-label="Close details">Close</button></div>
+            <Panels view={view} onPick={(t) => {
+              if (text.trim()) { toast("The command box isn’t empty — clear it first."); return; }
+              setText(t); setDetails(false); input.current?.focus();
+            }} />
+          </aside>
+        </>
+      )}
 
       <footer>
         <span>{view.server ? `Server ${view.server.version} · up since ${hhmm(view.server.started * 1000)}` : "Server version unknown"}</span>
