@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Entry } from "../lib/types";
+import { Markdown } from "./Markdown";
 
 const hhmm = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const dayLabel = (ts: number) => {
@@ -37,7 +38,8 @@ function MatchBadge({ score, threshold }: { score: number; threshold?: number })
 
 const WHY: Record<string, string> = { standby: "waiting for “Hello …”", voice: "not your voice", short: "too short to identify", unclear: "voice unclear" };
 
-export function Conversation({ entries, threshold, showIgnored }: { entries: Entry[]; threshold?: number; showIgnored: boolean }) {
+export function Conversation({ entries, threshold, showIgnored, thinking = false, persona = "vicktor" }: { entries: Entry[]; threshold?: number; showIgnored: boolean; thinking?: boolean; persona?: string }) {
+  const isLast = (e: Entry) => thinking && entries[entries.length - 1]?.id === e.id;
   const end = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(true);
   const [open, setOpen] = useState<Record<number, boolean>>({});
@@ -96,7 +98,7 @@ export function Conversation({ entries, threshold, showIgnored }: { entries: Ent
             return (
               <div key={e.id} className={`msg bot ${e.persona}`}>
                 <div className="meta">{e.persona === "doom" ? "Doom" : "Vicktor"} · {dayLabel(e.ts)} {hhmm(e.ts)}</div>
-                <div className="bubble">{e.text}</div>
+                <div className="bubble"><Markdown text={e.text} streaming={isLast(e)} /></div>
               </div>
             );
           if (e.kind === "action")
@@ -111,6 +113,9 @@ export function Conversation({ entries, threshold, showIgnored }: { entries: Ent
             </div>
           );
         })}
+        {thinking && entries[entries.length - 1]?.kind !== "assistant" && (
+          <div className={`msg bot ${persona} pending`} aria-label="Working on a reply" role="status"><div className="typing"><i /><i /><i /></div></div>
+        )}
         <div ref={end} />
       </div>
       {!stuck && (

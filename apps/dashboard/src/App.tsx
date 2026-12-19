@@ -182,7 +182,7 @@ export function App() {
               Show ignored lines{ignoredCount ? ` (${ignoredCount})` : ""}
             </label>
           </div>
-          <Conversation entries={view.entries} threshold={view.gate.threshold} showIgnored={showIgnored} />
+          <Conversation entries={view.entries} threshold={view.gate.threshold} showIgnored={showIgnored} thinking={!offline && view.state === "thinking"} persona={view.persona} />
           <form className="composer" onSubmit={submit}>
             <input ref={input} value={text} onChange={(e) => setText(e.target.value)} placeholder={`Type a command for ${name}…  ( / to focus)`}
                    aria-label="Type a command" maxLength={600} autoComplete="off" />

@@ -31,7 +31,11 @@ def take(buf: str, first: bool) -> Optional[Tuple[str, str]]:
     if m:
         piece = buf[:m.end()]
         if len(piece.strip()) >= (FIRST_MIN if first else LATER_MIN) or piece.rstrip().endswith(("?", "!")):
-            return piece.strip(), buf[m.end():]
+            out = piece.strip()
+            gap = piece[len(piece.rstrip()):]
+            if "\n" in gap:                                # the model ended this line on purpose (a list item, a paragraph):
+                out += "\n\n" if gap.count("\n") > 1 else "\n"   # keep the break so the screen can show it as written
+            return out, buf[m.end():]
     limit = FIRST_CLAUSE_AT if first else LATER_FORCE_AT // 2
     for c in CLAUSE.finditer(buf):
         if c.end() >= limit and (m is None or c.end() < m.end()):

@@ -57,7 +57,7 @@ function apply(entries: Entry[], ev: Raw): Entry[] {
       const last = entries[entries.length - 1];
       const persona = (ev.persona === "doom" ? "doom" : "vicktor") as Persona;
       if (ev.partial && last && last.kind === "assistant" && ts - last.ts < 20000) {
-        entries[entries.length - 1] = { ...last, text: `${last.text} ${ev.text}`, ts };
+        entries[entries.length - 1] = { ...last, text: last.text.endsWith("\n") ? `${last.text}${ev.text}` : `${last.text} ${ev.text}`, ts };
       } else {
         entries.push({ id: nextId++, kind: "assistant", text: String(ev.text ?? ""), ts, persona });
       }
