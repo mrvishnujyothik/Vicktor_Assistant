@@ -66,10 +66,16 @@ def _file_query(t: str) -> Optional[str]:
         if len(w) < 2 or w[1] != "me":
             return None
         i = 2
+    start = i
     while i < len(w) and w[i] in _FILE_FILL:
         i += 1
-    if i >= len(w) or w[i] not in _FILE_NOUNS:
+    if i >= len(w):
         return None
+    if w[i] not in _FILE_NOUNS:
+        # "find MY vapt notes pdf from last week": the noun comes after the topic. Only when it is clearly the user's own ("my"), and only
+        # for an unambiguous file word ("notes" is also an app, "best pdf converter" is a web question without "my").
+        if "my" not in w[start:i] or not any(x in _FILE_NOUNS - {"note", "notes", "everything", "anything"} for x in w[i:i + 5]):
+            return None
     rest = w[i:]
     if rest[0] in ("everything", "anything"):
         rest = rest[1:]
@@ -96,6 +102,12 @@ def parse(text: str) -> Optional[Action]:
         return Action("list_reminders", SAFE, {}, "reading your reminders")
     if re.match(r"^(?:clear|cancel|delete|remove) (?:all )?(?:of )?(?:my |the )?reminders?\b", t):
         return Action("clear_reminders", CONFIRM, {}, "clear all your reminders")                                      # "don't open it", "not taking any action", "no, close it": never turned into an action
+    if re.match(r"^(?:analy[sz]e (?:your|the) (?:own )?performance|how (?:are|is|did) (?:you|it) (?:perform(?:ing)?|do(?:ing)?) (?:today|lately|this week)|how (?:are|is) your performance|"
+                r"what (?:went wrong|mistakes did you make|did you get wrong)(?: today| lately| this week)?|find out why your (?:responses|answers) are (?:inaccurate|wrong|slow)|"
+                r"(?:review|check) your (?:own )?performance)\b", t):
+        return Action("performance", SAFE, {"which": "report"}, "reviewing my own performance")
+    if re.match(r"^(?:show|read|list|what(?:'s| is| are)) (?:me )?(?:your |my |the )?(?:improvement )?(?:backlog|open issues|weaknesses|known problems|known issues)\b", t):
+        return Action("performance", SAFE, {"which": "backlog"}, "reading my improvement backlog")
     if re.match(r"^(?:what (?:can|all can) you do|what are your (?:capabilities|abilities|features|skills)|what (?:do you|can you) (?:really )?(?:know how to )?do|"
                 r"list (?:your )?(?:capabilities|abilities|features)|show (?:me )?(?:your )?(?:capabilities|abilities))\b", t):
         return Action("capabilities", SAFE, {"which": "all"}, "checking what I can do")

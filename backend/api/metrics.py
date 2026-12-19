@@ -19,12 +19,18 @@ class Metrics:
         self.keep, self._lock = keep, threading.Lock()
         self.errors: Deque[Dict] = deque(maxlen=50)
         self.recoveries: Deque[Dict] = deque(maxlen=50)
+        self.sink = None                      # optional callable(stage, seconds): the telemetry store keeps every sample across sessions
 
     def record(self, stage: str, seconds: float) -> None:
         if seconds is None or seconds < 0 or seconds > 600:
             return
         with self._lock:
             self._d.setdefault(stage, deque(maxlen=self.keep)).append(float(seconds))
+        if self.sink is not None:
+            try:
+                self.sink(stage, float(seconds))
+            except Exception:                              # noqa: BLE001
+                pass
 
     def event(self, kind: str, what: str) -> None:
         rec = {"t": time.strftime("%H:%M:%S"), "what": what[:160]}

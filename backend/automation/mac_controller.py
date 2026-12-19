@@ -30,7 +30,7 @@ class MacController:
     def __init__(self, approved_dirs: Optional[List[Path]] = None, projects: Optional[Dict[str, str]] = None,
                  run: Callable = subprocess.run, apps: Optional[List[str]] = None,
                  on_stop: Optional[Callable[[], None]] = None, now: Callable = dt.datetime.now,
-                 agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, training=None, reminders=None, capabilities=None,
+                 agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, training=None, reminders=None, capabilities=None, insights=None,
                  exchange: Optional[Callable[[], list]] = None, memory=None, search_dirs: Optional[List[Path]] = None):
         self.approved = [Path(p).expanduser().resolve() for p in (approved_dirs or
                          [HOME / "Documents", HOME / "Desktop", HOME / "Downloads", HOME / "Pictures"])]
@@ -44,6 +44,7 @@ class MacController:
         self.agent, self.notify = agent, notify
         self.improver, self.training, self.exchange = improver, training, exchange or (lambda: [])
         self.capabilities = capabilities
+        self.insights = insights
 
     # -- helpers -----------------------------------------------------------
     def installed_apps(self) -> List[str]:
@@ -423,6 +424,12 @@ class MacController:
         self.training.add_feedback(note, self.exchange())
         n = len(self.training.pending_feedback())
         return f"Noted. That's {n} thing{'s' if n != 1 else ''} I'll work on when I improve myself."
+
+    def do_performance(self, which: str = "report") -> str:
+        """Real numbers from the recorded telemetry; first line spoken, the rest shown."""
+        if self.insights is None:
+            return "I'm not recording my performance yet, so I can't judge it."
+        return self.insights.backlog_text() if which == "backlog" else self.insights.report()
 
     def do_capabilities(self, which: str = "all") -> str:
         """Answers from the checked registry, never from memory: first line is spoken, the rest is shown on screen."""

@@ -1,0 +1,14 @@
+{"id":"R001","source":"observed 15:51: 'Don't just open my notes' opened Notes","kind":"turn","say":"Vicktor, don't just open my notes","expect":{"actions":[]}}
+{"id":"R002","source":"observed: asked to quit a misheard app 'nail'","kind":"precheck","text":"quit nail","expect":{"contains":"couldn't find an app called nail"}}
+{"id":"R003","source":"observed: 'quit nail..' carried stray dots into the question","kind":"precheck","text":"Quit nail.","expect":{"contains":"couldn't find an app called nail"}}
+{"id":"R004","source":"observed: 'Switch to Vista' (heard for Vicktor) tried to open an app","kind":"precheck","text":"switch to vista","expect":{"contains":"couldn't find an app called vista"}}
+{"id":"R005","source":"observed: 'open Doom' failed with 'couldn't find an application called doom'","kind":"turn","say":"Hello Vicktor open Doom","expect":{"actions":[],"persona":"doom"}}
+{"id":"R006","source":"observed: 'Switch to dome' (heard for Doom) did nothing useful","kind":"precheck","text":"switch to dome","expect":{"contains":"couldn't find an app called dome"}}
+{"id":"R007","source":"observed: 'I need Vicktor' was treated as a cut-off sentence","kind":"turn","say":"I need Vicktor","expect":{"actions":[],"persona":"vicktor"}}
+{"id":"R008","source":"observed: 'search for the best VAPT learning roadmap' must stay a web search, not a file search","kind":"intent","text":"search for the best VAPT learning roadmap","expect":{"kind":"web_search"}}
+{"id":"R009","source":"observed: Vicktor said it could not switch modes though it can","kind":"intent","text":"can you understand Kannada","expect":{"kind":"capabilities"}}
+{"id":"R010","source":"review: 'All systems running smoothly' was claimed without data","kind":"turn","say":"Vicktor how are you","expect":{"spoken_not_contains":["smoothly","nominal"]}}
+{"id":"R011","source":"observed: negated requests ('not taking any action', 'don't open it') must never become actions","kind":"intent","text":"don't open it","expect":{"kind":null}}
+{"id":"R012","source":"observed: 'close the notes' is a quit of Notes","kind":"intent","text":"close the notes","expect":{"kind":"quit_app"}}
+{"id":"R013","source":"observed: a file request must not be a web search","kind":"intent","text":"find my vapt notes pdf from last week","expect":{"kind":"find_file"}}
+{"id":"R014","source":"observed: asking to improve while it is switched off must be refused before a yes/no question","kind":"improve_off","text":"improve yourself and make the greeting shorter","expect":{"contains":"switched off"}}

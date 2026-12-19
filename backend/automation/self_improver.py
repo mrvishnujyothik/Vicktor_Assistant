@@ -33,14 +33,14 @@ TRAILER = "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 PROTECTED = (
     "backend/automation/", "backend/security/", "backend/voice/speaker_identity.py", "backend/voice/assistant.py",
     "backend/api/server.py", "backend/api/token.py", "requirements.txt", ".gitignore", ".github/",
-    "scripts/set_api_key.sh", "config/voice_settings.yaml", ".env", "data/",
+    "scripts/set_api_key.sh", "config/voice_settings.yaml", ".env", "data/", "backend/system/",
 )
 ALLOWED_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash(.venv/bin/pytest:*)", "Bash(git diff:*)",
                  "Bash(git status:*)", "Bash(git log:*)"]
 MAX_FILES, MAX_LINES = 20, 800
 SHARED = (".venv", "data/models")                    # symlinked into the workspace, never part of a change
 NEVER = (".venv", "node_modules", ".git", "data/",    # a change touching these is discarded outright
-         "backend/policy/", "backend/security/audit_logger.py", "tests/test_boundaries.py", ".github/", "scripts/boundary_check.py")
+         "backend/policy/", "backend/security/audit_logger.py", "tests/test_boundaries.py", "tests/regression/", "tests/test_regression.py", ".github/", "scripts/boundary_check.py")
 
 SYSTEM = (
     "You are improving the code of Vicktor, a local voice assistant, on behalf of its owner. Work only inside the "

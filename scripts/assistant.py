@@ -22,6 +22,10 @@ from backend.security.audit_logger import AuditLog  # noqa: E402
 from backend.policy import gateway  # noqa: E402
 from backend.policy.monitor import BoundaryMonitor  # noqa: E402
 from backend.system.capabilities import Registry, default_capabilities  # noqa: E402
+from backend.system.telemetry import Telemetry  # noqa: E402
+from backend.system.backlog import Backlog  # noqa: E402
+from backend.system.detector import Detector  # noqa: E402
+from backend.system.insights import Insights  # noqa: E402
 from backend.voice.assistant import Assistant  # noqa: E402
 from backend.voice.audio_manager import AudioManager  # noqa: E402
 from backend.security.secrets_manager import get_fernet  # noqa: E402
@@ -75,6 +79,11 @@ def main():
     start = am.config.get("default_persona", "vicktor")
     training = TrainingStore()
     memory, metrics = MemoryStore(), Metrics()
+    telemetry = Telemetry(Path(__file__).resolve().parents[1] / "data" / "telemetry.db")
+    telemetry.import_history(Path(__file__).resolve().parents[1] / "data" / "history.jsonl")      # once: real earlier sessions become evidence
+    metrics.sink = telemetry.record_latency               # every timed stage is kept across sessions
+    backlog = Backlog(Path(__file__).resolve().parents[1] / "data" / "backlog.json")
+    insights = Insights(telemetry, backlog, Detector(telemetry, backlog))
     hs_url = str(am.config.get("hindsight_url") or "")
     if hs_url:                                       # Hindsight on top of the old store; the old store stays the fallback
         from backend.memory.hindsight_memory import HindsightMemory
@@ -132,7 +141,7 @@ def main():
     reminders = ReminderStore(root / "data" / "reminders.db")
     search_dirs = [Path(d).expanduser() for d in (am.config.get("file_search_dirs") or [])]
     mac = MacController(search_dirs=search_dirs, projects={"vicktor": str(root), **(am.config.get("projects") or {})}, agent=AgentRunner(),
-                        improver=SelfImprover(enabled=lambda: (boundary.daie_enabled, boundary.reason)), capabilities=registry, training=training, reminders=reminders, exchange=lambda: resp.history[-2:], memory=memory)
+                        improver=SelfImprover(enabled=lambda: (boundary.daie_enabled, boundary.reason)), capabilities=registry, insights=insights, training=training, reminders=reminders, exchange=lambda: resp.history[-2:], memory=memory)
     speaker = Speaker(am)
     speaker.set_persona(PERSONAS[start])
     speaker.warm(PERSONAS.values())        # pre-load both voices: switching Vicktor <-> Doom is instant
@@ -146,6 +155,8 @@ def main():
         print("Voice gate OFF (no enrolled profile - run scripts/enroll.py).")
     root_dir = Path(__file__).resolve().parents[1]
     bus = None if a.no_ui else EventBus(persist=root_dir / "data" / "history.jsonl")
+    if bus is not None:
+        telemetry.attach(bus)
     usage = UsageTracker(limits=(am.config.get("providers") or {}).get("limits"))
     stt = build_stt(am.config, a.model, usage, on_event=lambda k, w: metrics.event("error" if k == "stt_error" else "recovery", w))
     asst = Assistant(am, stt, SileroVAD(), speaker, resp, match_persona, verifier=verifier,
