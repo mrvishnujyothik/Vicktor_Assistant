@@ -98,7 +98,7 @@ class Responder:
         if re.search(r"^(hi|hello|hey|good (morning|afternoon|evening))\b", t):
             return self.phrase("hello", "Hello. How can I help?")
         if re.search(r"\bhow are you\b", t):
-            return self.phrase("how", "All systems running smoothly. What do you need?")
+            return self.phrase("how", "I am well. What do you need?")
         if re.search(r"\b(who are you|your name)\b", t):
             return self.phrase("who", "I'm Vicktor, your personal voice assistant.")
         if re.search(r"^(thanks|thank you)\b", t):

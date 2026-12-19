@@ -104,7 +104,16 @@ export function Conversation({ entries, threshold, showIgnored, thinking = false
           if (e.kind === "action")
             return (
               <div key={e.id} className="msg action">
-                <div className="bubble"><span className="tag">ACTION</span> {(e.label || "").replace(/\.+$/, "")}{e.text ? ` — ${String(e.text).replace(/^\.+/, "")}` : ""}</div>
+                {(() => {
+                  const [first, ...rest] = String(e.text || "").split("\n");     // a list result (files, abilities): first line inline, the rest as a list
+                  const items = rest.map((r) => r.replace(/^[-\d.)\s]+/, "").trim()).filter(Boolean);
+                  return (
+                    <div className="bubble">
+                      <span className="tag">ACTION</span> {(e.label || "").replace(/\.+$/, "")}{first ? ` — ${first.replace(/^\.+/, "")}` : ""}
+                      {items.length > 0 && <ul className="hits">{items.map((t, i) => <li key={i}>{t}</li>)}</ul>}
+                    </div>
+                  );
+                })()}
               </div>
             );
           return (

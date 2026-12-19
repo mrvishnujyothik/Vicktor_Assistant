@@ -57,6 +57,9 @@ class MacController:
 
     def protected_reason(self, act) -> Optional[str]:
         """If `act` would quit a protected app, say so now (before any yes/no question is asked)."""
+        if getattr(act, "kind", "") in ("self_improve", "approve_improvement") and self.improver is not None:
+            ok, why = self.improver.enabled()                    # do not ask "shall I improve myself?" when the answer would be "I can't"
+            return None if ok else "Self-improvement is switched off. " + why
         if getattr(act, "kind", "") not in ("quit_app", "open_app"):
             return None
         spoken = act.params.get("app", "")
@@ -369,7 +372,7 @@ class MacController:
         facts = []
         if query != "recent" and hasattr(self.memory, "recall_facts"):      # things you said in conversation live in long-term memory
             try:
-                facts = self.memory.recall_facts(query)[:3]
+                facts = [f.split(" | ")[0].strip() for f in self.memory.recall_facts(query)[:3]]      # drop Hindsight's "| When: | Involving:" tags
             except Exception:                                              # noqa: BLE001
                 facts = []
         if not rows and facts:

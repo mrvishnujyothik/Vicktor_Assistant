@@ -77,3 +77,21 @@ def test_capability_questions_are_understood_and_answered_from_the_registry(tmp_
     first = c.execute(parse("what can you do")).split("\n")[0]
     assert "reliably" in first and "\n" not in first
     assert MacController().execute(parse("what can you do")) == "I can't check my own abilities right now."
+
+
+def test_improve_yourself_is_refused_before_asking_when_it_is_switched_off(tmp_path):
+    from backend.automation.self_improver import SelfImprover
+    off = SelfImprover(repo=tmp_path, state_dir=tmp_path / "s", enabled=lambda: (False, "No policy file."))
+    c = MacController(improver=off)
+    assert "switched off" in c.protected_reason(parse("improve yourself and make the greeting shorter"))
+    on = SelfImprover(repo=tmp_path, state_dir=tmp_path / "s", enabled=lambda: (True, ""))
+    assert MacController(improver=on).protected_reason(parse("improve yourself and make the greeting shorter")) is None
+
+
+def test_recall_speaks_long_term_facts_without_their_tags():
+    class Mem:
+        def search(self, q, n): return []
+        def all(self, n): return []
+        def recall_facts(self, q): return ["User prefers short spoken answers | When: 2026-12-19 | Involving: user"]
+    out = MacController(memory=Mem()).execute(parse("what do you remember about my preferences"))
+    assert out == "From our conversations: User prefers short spoken answers." and "When" not in out

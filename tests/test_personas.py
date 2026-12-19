@@ -98,7 +98,7 @@ def test_followup_stays_in_current_persona_and_switch_command():
     a.handle(H("what is the date"))                 # follow-up, no wake word -> still Doom
     assert [k for k, _ in spk.said] == ["doom", "doom"]
     a.handle(H("Doom switch to vicktor"))
-    assert spk.said[-1] == ("vicktor", "Vicktor online. All systems nominal.")
+    assert spk.said[-1] == ("vicktor", "Vicktor is ready.")
     a.handle(H("Vicktor switch to Doom mode"))
     assert spk.said[-1] == ("doom", "Doom is ready.")
 
