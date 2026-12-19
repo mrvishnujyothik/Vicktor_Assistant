@@ -55,6 +55,7 @@ projects: {}                 # extra Claude Code projects, e.g. {api: ~/code/api
 # --- understanding & learning ---
 stt_retry_below: 0.5         # the bigger model re-checks a clip only when the fast one is under this confident (each re-check adds ~0.9 s;
                              # real EMEET speech scores 0.3-0.6, so 0.72 made nearly every turn pay it)
+stt_second_mlx: mlx-community/whisper-small.en-mlx   # second opinion on the Mac's GPU (0.60 s vs 0.94 s on CPU); '' = CPU. Falls back to CPU by itself if MLX fails
 stt_cpu_threads: 8           # CPU threads for speech recognition (measured: 8 is ~10% faster than the default on the M4)
 unsure_below: 0.55            # recogniser confidence under this: Claude is told to ask "Did you mean…?" instead of guessing
 auto_improve: true            # gradual self-improvement from the problems you report (tests must pass; risky files need your approval)
