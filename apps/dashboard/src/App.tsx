@@ -2,7 +2,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api, type Result } from "./lib/api";
 import { useAssistant } from "./lib/useAssistant";
 import type { AssistantState, Persona } from "./lib/types";
-import { Orb } from "./components/Orb";
+import { Orb } from "./components/OrbGL";
 import { Conversation } from "./components/Conversation";
 import { Approval } from "./components/Approval";
 import { Panels } from "./components/Panels";

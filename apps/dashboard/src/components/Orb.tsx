@@ -21,7 +21,7 @@ const N_PARTICLES = 26;
  *  muted     greyed, slashed                         offline    greyed, dashed ring (the connection is gone)
  * Vicktor is smooth (soft ripples); Doom is precise (a segmented ring), so they are not one design in two colours.
  */
-export function Orb({ meter, state, persona, offline, dark }: { meter: React.MutableRefObject<Meter>; state: AssistantState; persona: Persona; offline: boolean; dark: boolean }) {
+export function OrbCanvas({ meter, state, persona, offline, dark }: { meter: React.MutableRefObject<Meter>; state: AssistantState; persona: Persona; offline: boolean; dark: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const live = useRef({ state, persona, offline, dark });
   live.current = { state, persona, offline, dark };
