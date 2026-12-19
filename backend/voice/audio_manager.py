@@ -232,6 +232,27 @@ class AudioManager:
         c = self.candidates(False)
         return c[0] if c else None
 
+    def wait_for_input(self, timeout: Optional[float] = None, poll: float = 2.0,
+                       on_wait: Optional[Callable[[float], None]] = None,
+                       sleep: Callable[[float], None] = time.sleep) -> Optional[AudioDevice]:
+        """Block until a microphone exists (re-scanning for hot-plugged devices).
+        Returns it, or None if `timeout` seconds pass first. on_wait(seconds_waited) is called each poll."""
+        waited = 0.0
+        while True:
+            dev = self.input_device()
+            if dev is not None:
+                return dev
+            if timeout is not None and waited >= timeout:
+                return None
+            if on_wait:
+                on_wait(waited)
+            sleep(poll)
+            waited += poll
+            try:
+                self.refresh()
+            except Exception:
+                pass
+
     def status(self) -> dict:
         """Everything the dashboard's audio panel shows: real devices, the ones in use, the mode, recent events."""
         devs = self.list_devices()

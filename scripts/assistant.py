@@ -78,7 +78,17 @@ def main():
     if am.config.get("backup_brain", "ollama") != "off":
         ok = resp.use_backup(model=am.config.get("backup_model", "qwen3.5:2b"))
         print(f"Backup brain (when Claude's allowance runs out): {'local ' + resp.backup_name if ok else 'not available (is Ollama running with ' + resp.backup_name + '?)'}")
-    print(f"Mic: {am.input_device().name} | Speaker: {am.output_device().name} | "
+    if am.input_device() is None:
+        def _waiting(t):
+            if t == 0 or int(t) % 20 == 0:
+                print("No microphone found. Plug in the EMEET (or any mic) and I'll start by myself. Ctrl-C to quit.", flush=True)
+        try:
+            am.wait_for_input(on_wait=_waiting)
+        except KeyboardInterrupt:
+            return
+        print("Microphone found.", flush=True)
+    mic, spk = am.input_device(), am.output_device()
+    print(f"Mic: {mic.name} | Speaker: {spk.name if spk else 'none (text only)'} | "
           f"Brain: {resp.brain_name if resp.uses_claude else 'local rules only (log in to Claude Code or set ANTHROPIC_API_KEY)'}")
     root = Path(__file__).resolve().parents[1]
     from backend.automation.reminders import ReminderScheduler, ReminderStore
@@ -105,7 +115,7 @@ def main():
     ReminderScheduler(reminders, asst.reminder_due).start()          # spoken or shown when a reminder you set comes due
     if bus is not None:
         token = load_or_create(root_dir / "data" / "ui_token")     # stable across restarts
-        bus.emit("devices", value={"mic": am.input_device().name, "speaker": am.output_device().name,
+        bus.emit("devices", value={"mic": mic.name, "speaker": spk.name if spk else None,
                                    "brain": resp.brain_name if resp.uses_claude else "Local rules only",
                                    "duplex": asst.barge_in})
         bus.emit("gate", value={"enabled": verifier is not None, "profile": prof.name if prof else None,
