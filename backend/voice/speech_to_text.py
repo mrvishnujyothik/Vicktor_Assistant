@@ -80,23 +80,24 @@ class WhisperSTT:
     th = {"no_speech": NO_SPEECH_P, "logprob": MIN_LOGPROB, "compression": MAX_COMPRESSION, "low": LOW_CONFIDENCE}
 
     def __init__(self, model: str = "base.en", language: str = "en", second: str = "small.en", retry_below: float = 0.72,
-                 prompt: str = "", short_clip_s: float = 0.0, th: Optional[dict] = None):
+                 prompt: str = "", short_clip_s: float = 0.0, th: Optional[dict] = None, cpu_threads: int = 0):
         from faster_whisper import WhisperModel
         self.language, self.retry_below, self.second_name = language, retry_below, second
         self.prompt = prompt or ""                    # optional priming text; empty = the model hears only the audio
         self.short_clip_s = short_clip_s              # clips shorter than this ALWAYS get the bigger model's opinion (costs ~0.9 s; off by default: it
                                                       # only re-checks doubtful clips, measured 0.26 s vs 1.15 s per short clip)
         self.th = {"no_speech": NO_SPEECH_P, "logprob": MIN_LOGPROB, "compression": MAX_COMPRESSION, "low": LOW_CONFIDENCE, **(th or {})}
-        self.model = WhisperModel(model, device="cpu", compute_type="int8")
+        self.model = WhisperModel(model, device="cpu", compute_type="int8", cpu_threads=cpu_threads)
         self.big = None
         self.multi, self.multi_name, self.multilingual = None, "small", False   # Kannada+English: a multilingual model, loaded on demand
         if second and second != model:
+            self.cpu_threads = cpu_threads
             threading.Thread(target=self._load_big, args=(second,), daemon=True, name="stt-second").start()
 
     def _load_big(self, name: str) -> None:
         try:
             from faster_whisper import WhisperModel
-            m = WhisperModel(name, device="cpu", compute_type="int8")
+            m = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=getattr(self, "cpu_threads", 0))
             with ML_LOCK:
                 self.big = m
         except Exception:

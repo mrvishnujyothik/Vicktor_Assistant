@@ -28,7 +28,7 @@ tts_voice: null
 tts_rate_wpm: 185
 barge_in: auto               # auto = full duplex when speaker and mic are the same speakerphone (EMEET): it keeps
                              # listening while it talks and stops the moment you speak. true/false to force.
-end_silence_ms: 450          # how long a pause ends your sentence (lower = snappier, higher = fewer cut-offs)
+end_silence_ms: 380          # how long a pause ends your sentence (lower = snappier, higher = fewer cut-offs)
 start_frames: 2              # 30 ms frames of speech needed to start listening
 barge_confirm_s: 0.3         # you must keep talking this long to interrupt (stops his own echo cutting him off)
 merge_window_s: 1.0          # if you pause mid-thought, wait this long for the rest before answering
@@ -53,6 +53,9 @@ speaker_gate: true           # if a profile exists, only that voice can command 
 projects: {}                 # extra Claude Code projects, e.g. {api: ~/code/api}; this repo is always approved
 
 # --- understanding & learning ---
+stt_retry_below: 0.5         # the bigger model re-checks a clip only when the fast one is under this confident (each re-check adds ~0.9 s;
+                             # real EMEET speech scores 0.3-0.6, so 0.72 made nearly every turn pay it)
+stt_cpu_threads: 8           # CPU threads for speech recognition (measured: 8 is ~10% faster than the default on the M4)
 unsure_below: 0.55            # recogniser confidence under this: Claude is told to ask "Did you mean…?" instead of guessing
 auto_improve: true            # gradual self-improvement from the problems you report (tests must pass; risky files need your approval)
 auto_improve_min_feedback: 3  # act once this many problems are waiting...
