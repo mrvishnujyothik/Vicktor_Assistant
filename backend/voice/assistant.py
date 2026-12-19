@@ -48,7 +48,8 @@ SLEEP_WORDS = re.compile(r"\b(that'?s all|goodbye|good bye|go to sleep)\b|^(?:pl
 class Assistant:
     def __init__(self, am, stt, vad, speaker, responder, match: Callable,
                  clock: Callable[[], float] = time.monotonic, log: Callable = print,
-                 verifier=None, automation=None, audit=None, bus=None, memory=None, metrics=None, usage=None):
+                 verifier=None, automation=None, audit=None, bus=None, memory=None, metrics=None, usage=None, profile=None):
+        self.profile, self._profile_note = profile, ""
         self.am, self.speaker, self.responder, self.match = am, speaker, responder, match
         self.clock, self.log = clock, log
         # Continuous mode: once woken, keep answering until you say "stop" (or sit idle for a long while).
@@ -481,6 +482,16 @@ class Assistant:
             self.sm.go("WAITING_FOR_USER", "hold")
             self._state("listening")
             return
+        if (cl.topic_change and not command.strip() and self.profile is not None
+                and re.search(r"\b(?:forget|delete|erase|remove) (?:that|what i (?:just )?(?:said|told you))\W*$", h.text.lower())):
+            gone = self.profile.forget_last()                    # "forget that" right after it learned or used a fact means that fact
+            if gone is not None:
+                self._speak(f"Forgotten: your {gone['slot']} was {gone['value']}." + (" Your earlier answer is current again." if gone.get("supersedes") else ""))
+                if self.audit is not None:
+                    self.audit.write("profile", change="forgotten", slot=gone["slot"], source="owner")
+                self._emit("memory", value={"count": self.memory.count() if self.memory is not None else 0})
+                self.active_until = self.clock() + self.follow_window
+                return
         if cl.topic_change and not command.strip():              # "forget that for now" with nothing after it
             self._speak(self.responder.phrase("ack", "Done.").rstrip(".") + ". Setting that aside." if False else "Setting that aside.")
             self.active_until = self.clock() + self.follow_window
@@ -676,6 +687,9 @@ class Assistant:
                        "slow": "Speaking more slowly.", "fast": "Speaking faster."}[val]
             self._apply_mode()
             self._emit("style", value={"length": self.style.length, "pace": self.style.pace, "mood_aware": self.style.mood_aware})
+            if what == "length" and self.profile is not None and re.match(r"^i\s+(?:prefer|like|want|need)\b", command.lower()):
+                if self._learn_profile(command):               # "I prefer short answers" is a lasting preference, not only for this session
+                    msg += " I'll remember that."
             self._speak(msg)
             return True
         return False
@@ -692,11 +706,35 @@ class Assistant:
                     self._base[k] = 0.9 * self._base[k] + 0.1 * f[k]
         self._emit("mood", value={"label": self.mood.label, "confidence": self.mood.confidence, "stated": self.mood.stated})
 
+    def _learn_profile(self, command: str) -> str:
+        """Explicit statements by the verified owner (or typed in the console) become facts. Returns a one-line spoken confirmation, or ''.
+        Nothing from anyone else, and nothing from a doubtful transcript."""
+        h = getattr(self, "_last_h", None)
+        src = ("typed" if getattr(h, "typed", False) else
+               "owner-voice" if (h is not None and getattr(h, "speaker", None) and getattr(h, "speaker_status", "") == "verified") else "")   # a borderline or unchecked voice teaches it nothing
+        if not src:
+            return ""
+        try:
+            from backend.automation.intents import _with_case
+            changes = self.profile.learn(_with_case(h.text, command) if getattr(h, "text", "") else command, src)      # keep 'VS Code' as you said it
+        except Exception as e:                                         # noqa: BLE001  (learning must never break a conversation)
+            self.log(f"(profile learning failed: {type(e).__name__}: {e})")
+            return ""
+        from backend.memory.profile import acknowledgement
+        for c in changes:
+            if c.get("ok") and c.get("change") in ("new", "revised"):
+                self._emit("note", text=f"Learned: your {c['slot']} is {c['value']}" + (f" (was {c['old']})" if c.get("old") else ""), level="info")
+                if self.audit is not None:
+                    self.audit.write("profile", change=c["change"], slot=c["slot"], source=src)
+        return acknowledgement(changes)
+
     def _context(self, text: str) -> str:
         """Per-turn extras for Claude: shared memory, a tentative mood hint, the voice mode. Both assistants see the same."""
         out = self.conv.note(text)
         if self.memory is not None:
             out += self.memory.context_block(text)
+        if self.profile is not None:
+            out += self.profile.context_block(text)
         if self.style.mood_aware:
             out += self.mood.hint()
         out += (mode_prompt(self.mode, self.style) + " ").lstrip() if (self.mode.prompt or self.style.length) else ""
@@ -789,6 +827,16 @@ class Assistant:
             self._clarify_streak += 1
         else:
             self._clarify_streak = 0
+        ack = self._learn_profile(command) if (self.profile is not None and not unsure) else ""     # learning is local: it works with or without the brain
+        if ack:                                                # a plain statement about you: confirm it in a few words, no need to ask a model
+            self.log(f"{self.persona_key or 'vicktor'}: {ack}")
+            self._emit("reply", text=ack, persona=self.persona_key)
+            self.conv.assistant_sentence(ack)
+            self.conv.reply_done()
+            if self.memory is not None and hasattr(self.memory, "observe"):
+                self.memory.observe(command)                   # long-term memory may still pick it up, in the background
+            self._speak(speech_ready(ack), show=False)
+            return
         if self._inflight:                                     # a newer request replaces the one still being thought about
             self.cancel_response()
         self._gen += 1

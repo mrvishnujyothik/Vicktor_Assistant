@@ -119,6 +119,17 @@ def parse(text: str) -> Optional[Action]:
         return Action("capabilities", SAFE, {"which": m.group(1)}, f"checking whether I can do {m.group(1)}")
     if re.search(r"\b(take|capture|grab) (a |the )?screenshot\b|\bscreenshot\b", t):
         return Action("screenshot", SAFE, describe="taking a screenshot")
+    # -- what I have learned about you: read it, see its history, correct it, forget it --------------
+    if re.match(r"^(?:what (?:do you|have you|did you) (?:know|learn(?:ed|t)?|remember) about me|what are my (?:preferences|favou?rites)|show (?:me )?my profile)$", t):
+        return Action("profile", SAFE, {"which": "all"}, "reading what I know about you")
+    m = re.match(r"^(?:what (?:was|were) my ([a-z' ]{2,40}?) (?:before|previously|earlier|last time)|what did i (?:say|tell you) my ([a-z' ]{2,40}?) (?:was|were))$", t)
+    if m:
+        return Action("profile", SAFE, {"which": "history", "slot": (m.group(1) or m.group(2)).strip()}, "looking at what I had before")
+    if re.match(r"^(?:forget|delete|remove|erase) (?:that|what i (?:just )?(?:said|told you)|the last (?:thing|fact|preference))$", t):
+        return Action("forget_last", SAFE, describe="forgetting what I just learned")
+    m = re.match(r"^(?:forget|delete|erase|remove) (?:everything|all|anything) (?:you (?:know|have|remember|learned) )?(?:about|on|regarding) (?!me$)([a-z0-9' _-]{2,40})$", t)
+    if m:
+        return Action("forget_about", CONFIRM, {"topic": m.group(1).strip()}, f"forget everything about {m.group(1).strip()}")
     # -- shared memory (both assistants read and write the same notes) -------------------------------
     m = re.match(r"^(?:please )?(?:remember|save|store|note(?: down)?|make a note of|keep in mind)(?: this| the| my| that)?(?: (idea|decision|fact|note|task|problem|project))?"
                  r"(?: that|:|,)? ?(?:for (?:the )?([a-z0-9 _-]{2,30}?) project[:,]? )?(.{4,})$", t)

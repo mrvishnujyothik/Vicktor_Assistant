@@ -12,3 +12,5 @@
 {"id":"R012","source":"observed: 'close the notes' is a quit of Notes","kind":"intent","text":"close the notes","expect":{"kind":"quit_app"}}
 {"id":"R013","source":"observed: a file request must not be a web search","kind":"intent","text":"find my vapt notes pdf from last week","expect":{"kind":"find_file"}}
 {"id":"R014","source":"observed: asking to improve while it is switched off must be refused before a yes/no question","kind":"improve_off","text":"improve yourself and make the greeting shorter","expect":{"contains":"switched off"}}
+{"id": "R015", "source": "observed in the DOOM review: a preference stated in conversation was not recalled later", "kind": "profile", "say": ["I prefer short answers"], "expect": {"slot": "answer length", "value": "short"}}
+{"id": "R016", "source": "observed in the DOOM review: a correction ('no, it's X') must replace the old fact, not sit beside it", "kind": "profile", "say": ["my favourite editor is vim", "no, it's Cursor"], "expect": {"slot": "favorite editor", "value": "Cursor", "active": 1}}

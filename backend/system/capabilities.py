@@ -85,6 +85,9 @@ def default_capabilities(root: Path = ROOT, config: Optional[dict] = None, extra
                    "available", has_path(root / "data" / "models" / "piper", "the voice files")),
         Capability("memory", "Built-in memory", "Saves notes, ideas and decisions you ask it to remember.", "SQLite store", "available",
                    limitations="Saves on an explicit 'remember' only."),
+        Capability("profile", "Learning your preferences", "Learns what you tell it about yourself ('my favourite editor is X', 'call me X', 'I prefer short answers'), "
+                   "revises it when you correct it, keeps the earlier answer as history, and forgets it on request.", "SQLite store with confidence, source and history", "available",
+                   limitations="Explicit statements only: nothing is inferred. Only your verified voice or typed input counts. Facts extracted by long-term memory are not covered."),
         Capability("memory_long", "Long-term memory (Hindsight)", "Picks up facts from what you say and recalls them later.", "Hindsight server on this Mac, local model",
                    "experimental", P("hindsight"), ("Hindsight server",), "A 2B model extracts facts: some are missed. Whether a correction replaces the old fact is unverified."),
         Capability("files", "Finding your files", "Finds files in approved folders by name and content; opens or reveals them.", "macOS Spotlight", "available",

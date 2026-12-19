@@ -30,7 +30,7 @@ class MacController:
     def __init__(self, approved_dirs: Optional[List[Path]] = None, projects: Optional[Dict[str, str]] = None,
                  run: Callable = subprocess.run, apps: Optional[List[str]] = None,
                  on_stop: Optional[Callable[[], None]] = None, now: Callable = dt.datetime.now,
-                 agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, training=None, reminders=None, capabilities=None, insights=None,
+                 agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, training=None, reminders=None, capabilities=None, insights=None, profile=None,
                  exchange: Optional[Callable[[], list]] = None, memory=None, search_dirs: Optional[List[Path]] = None):
         self.approved = [Path(p).expanduser().resolve() for p in (approved_dirs or
                          [HOME / "Documents", HOME / "Desktop", HOME / "Downloads", HOME / "Pictures"])]
@@ -45,6 +45,7 @@ class MacController:
         self.improver, self.training, self.exchange = improver, training, exchange or (lambda: [])
         self.capabilities = capabilities
         self.insights = insights
+        self.profile = profile
 
     # -- helpers -----------------------------------------------------------
     def installed_apps(self) -> List[str]:
@@ -392,7 +393,39 @@ class MacController:
     def do_forget_all_memories(self) -> str:
         if self.memory is None:
             return "Memory isn't set up."
-        return f"Deleted all {self.memory.delete(None)} memories."
+        n = self.memory.delete(None)
+        facts = self.profile.clear() if self.profile is not None else 0
+        return f"Deleted all {n} memories" + (f" and the {facts} thing{'s' if facts != 1 else ''} I had learned about you." if facts else ".")
+
+    def do_profile(self, which: str = "all", slot: str = "") -> str:
+        if self.profile is None:
+            return "I'm not learning your preferences yet."
+        return self.profile.history_text(slot) if which == "history" else self.profile.summary_text()
+
+    def do_forget_last(self) -> str:
+        gone = self.profile.forget_last() if self.profile is not None else None
+        if gone is None:
+            return "There's nothing recent to forget."
+        back = " Your earlier answer is current again." if gone.get("supersedes") else ""
+        return f"Forgotten: your {gone['slot']} was {gone['value']}.{back}"
+
+    def do_forget_about(self, topic: str) -> str:
+        """Deletes, and says exactly what it deleted. Notes and learned facts are matched by every word of the topic, never fuzzily."""
+        if self.memory is None and self.profile is None:
+            return "Memory isn't set up."
+        words = re.findall(r"[a-z0-9]+", topic.lower())
+        notes = [r for r in (self.memory.all(500) if self.memory is not None else []) if all(w in r["text"].lower() for w in words)]
+        for r in notes:
+            self.memory.delete(r["id"])
+        facts = self.profile.forget_about(topic) if self.profile is not None else []
+        n = len(notes) + len(facts)
+        if not n:
+            return f"I had nothing saved about {topic}."
+        shown = [r["text"] for r in notes[:2]] + [f"your {f['slot']}: {f['value']}" for f in facts[:2]]
+        out = f"Forgotten {n} thing{'s' if n != 1 else ''} about {topic}: " + "; ".join(shown) + ("; and more." if n > len(shown) else ".")
+        if hasattr(self.memory, "recall_facts"):
+            out += " Facts the long-term memory picked up from conversation can't be removed by topic; say 'forget everything' to clear it."
+        return out
 
     def do_correct_memory(self, mem_id: int, text: str) -> str:
         if self.memory is None:

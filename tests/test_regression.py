@@ -16,7 +16,7 @@ def test_the_case_file_is_well_formed_and_ids_are_unique():
     assert len(CASES) >= 10
     assert len({c["id"] for c in CASES}) == len(CASES)
     for c in CASES:
-        assert c["kind"] in ("intent", "precheck", "turn", "improve_off") and c["source"] and c["expect"] is not None
+        assert c["kind"] in ("intent", "precheck", "turn", "improve_off", "profile") and c["source"] and c["expect"] is not None
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
@@ -28,6 +28,15 @@ def test_regression_case(case, tmp_path):
     elif kind == "precheck":
         msg = ctl(tmp_path).protected_reason(parse(case["text"]))
         assert msg and exp["contains"] in msg, f"{case['id']} ({case['source']}): {msg!r}"
+    elif kind == "profile":
+        from backend.memory.profile import OwnerProfile
+        pf = OwnerProfile(tmp_path / "m.db")
+        for line in case["say"]:
+            pf.learn(line, "owner-voice")
+        got = pf.get(exp["slot"])
+        assert got and got["value"] == exp["value"], f"{case['id']} ({case['source']}): {got}"
+        if "active" in exp:
+            assert pf.count() == exp["active"]
     elif kind == "improve_off":
         off = SelfImprover(repo=tmp_path, state_dir=tmp_path / "s", enabled=lambda: (False, "No policy file."))
         from backend.automation.mac_controller import MacController

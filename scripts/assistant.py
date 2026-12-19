@@ -23,6 +23,7 @@ from backend.policy import gateway  # noqa: E402
 from backend.policy.monitor import BoundaryMonitor  # noqa: E402
 from backend.system.capabilities import Registry, default_capabilities  # noqa: E402
 from backend.system.telemetry import Telemetry  # noqa: E402
+from backend.memory.profile import OwnerProfile  # noqa: E402
 from backend.system.backlog import Backlog  # noqa: E402
 from backend.system.detector import Detector  # noqa: E402
 from backend.system.insights import Insights  # noqa: E402
@@ -81,6 +82,7 @@ def main():
     memory, metrics = MemoryStore(), Metrics()
     telemetry = Telemetry(Path(__file__).resolve().parents[1] / "data" / "telemetry.db")
     telemetry.import_history(Path(__file__).resolve().parents[1] / "data" / "history.jsonl")      # once: real earlier sessions become evidence
+    profile = OwnerProfile()
     metrics.sink = telemetry.record_latency               # every timed stage is kept across sessions
     backlog = Backlog(Path(__file__).resolve().parents[1] / "data" / "backlog.json")
     insights = Insights(telemetry, backlog, Detector(telemetry, backlog))
@@ -141,7 +143,7 @@ def main():
     reminders = ReminderStore(root / "data" / "reminders.db")
     search_dirs = [Path(d).expanduser() for d in (am.config.get("file_search_dirs") or [])]
     mac = MacController(search_dirs=search_dirs, projects={"vicktor": str(root), **(am.config.get("projects") or {})}, agent=AgentRunner(),
-                        improver=SelfImprover(enabled=lambda: (boundary.daie_enabled, boundary.reason)), capabilities=registry, insights=insights, training=training, reminders=reminders, exchange=lambda: resp.history[-2:], memory=memory)
+                        improver=SelfImprover(enabled=lambda: (boundary.daie_enabled, boundary.reason)), capabilities=registry, insights=insights, profile=profile, training=training, reminders=reminders, exchange=lambda: resp.history[-2:], memory=memory)
     speaker = Speaker(am)
     speaker.set_persona(PERSONAS[start])
     speaker.warm(PERSONAS.values())        # pre-load both voices: switching Vicktor <-> Doom is instant
@@ -160,7 +162,7 @@ def main():
     usage = UsageTracker(limits=(am.config.get("providers") or {}).get("limits"))
     stt = build_stt(am.config, a.model, usage, on_event=lambda k, w: metrics.event("error" if k == "stt_error" else "recovery", w))
     asst = Assistant(am, stt, SileroVAD(), speaker, resp, match_persona, verifier=verifier,
-                     automation=None if a.no_automation else mac, audit=AuditLog(), bus=bus, memory=memory, metrics=metrics, usage=usage)
+                     automation=None if a.no_automation else mac, audit=AuditLog(), bus=bus, memory=memory, metrics=metrics, usage=usage, profile=profile)
     if hasattr(memory, "idle_since"):
         memory.idle_since = asst.idle_for              # Hindsight remembers only while you are quiet
     ReminderScheduler(reminders, asst.reminder_due).start()          # spoken or shown when a reminder you set comes due
