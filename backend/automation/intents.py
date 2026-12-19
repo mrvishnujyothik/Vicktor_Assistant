@@ -49,6 +49,33 @@ def _with_case(original: str, cleaned_tail: str) -> str:
     return m.group(0).strip(" .,!?;:") if m else cleaned_tail
 
 
+_FILE_NOUNS = {"file", "files", "document", "documents", "doc", "docs", "pdf", "pdfs", "spreadsheet", "spreadsheets", "presentation", "presentations",
+               "slides", "image", "images", "photo", "photos", "picture", "pictures", "screenshot", "screenshots", "video", "videos", "folder", "folders",
+               "note", "notes", "recording", "recordings", "everything", "anything"}
+_FILE_FILL = {"for", "up", "through", "in", "me", "all", "any", "every", "of", "the", "my", "your", "some", "a", "an"}
+
+
+def _file_query(t: str) -> Optional[str]:
+    """'find me all pdfs about nmap from last week' -> 'pdfs about nmap from last week' (the file search sorts out kind, words and time).
+    None when this is not a request to look through files (so 'search for the best roadmap' stays a web search)."""
+    w = t.split()
+    if not w or w[0] not in ("find", "locate", "search", "look", "show", "list"):
+        return None
+    i = 1
+    if w[0] == "show":
+        if len(w) < 2 or w[1] != "me":
+            return None
+        i = 2
+    while i < len(w) and w[i] in _FILE_FILL:
+        i += 1
+    if i >= len(w) or w[i] not in _FILE_NOUNS:
+        return None
+    rest = w[i:]
+    if rest[0] in ("everything", "anything"):
+        rest = rest[1:]
+    return " ".join(rest)
+
+
 def parse(text: str) -> Optional[Action]:
     original = text
     t = clean(text)
@@ -121,6 +148,23 @@ def parse(text: str) -> Optional[Action]:
         return Action("run_tests", CONFIRM, {"project": m.group(1) if m else ""}, "run the tests")
     if re.match(r"^(?:git status|what (?:has )?changed|show (?:me )?(?:the )?(?:git )?(?:status|changes|diff))\b", t):
         return Action("git_status", SAFE, describe="checking what changed")
+    m = re.match(r"^(?:open|show) (?:me )?(?:the )?(first|second|third|fourth|fifth|top|1st|2nd|3rd|4th|5th|(?:number|result|file) (\d))(?: (?:one|file|result|document))?(?: in finder)?$", t)
+    if m or re.match(r"^open (?:that|it|that one|that file)$", t):
+        word = (m.group(1) if m else "first").split()[0]
+        n = {"first": 1, "top": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4, "fifth": 5, "5th": 5}.get(word)
+        n = n or int((m.group(2) if m and m.group(2) else 1))
+        if t.endswith("in finder"):
+            return Action("reveal_result", SAFE, {"n": n}, f"showing result {n} in Finder")
+        return Action("open_result", SAFE, {"n": n}, f"opening result {n}")
+    m = re.match(r"^(?:show|reveal) (?:it|that|that file|the file) in finder$", t)
+    if m:
+        return Action("reveal_result", SAFE, {"n": 1}, "showing it in Finder")
+    q = _file_query(t)
+    if q is not None:
+        return Action("find_file", SAFE, {"name": q}, f"searching your files for {q or 'that'}")
+    m = re.match(r"^(?:search|look)(?: through| in)? (?:all )?(?:my |the )?(?:files|documents|computer|mac|folders|drive)(?: for| about)? (.+)$", t)
+    if m:
+        return Action("find_file", SAFE, {"name": m.group(1)}, f"searching your files for {m.group(1)}")
     m = re.match(r"^(?:find|locate|search for) (?:the |my )?files? (?:named |called |with )?(.+)$", t)
     if m:
         return Action("find_file", SAFE, {"name": m.group(1)}, f"finding {m.group(1)}")

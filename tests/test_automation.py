@@ -321,6 +321,7 @@ def test_media_window_git_and_files(tmp_path):
     proj = tmp_path / "vicktor"; proj.mkdir()
     g = Rec(" M a.py\n?? b.py\n"); c2 = ctl(tmp_path, g, projects={"vicktor": str(proj)})
     assert c2.execute(parse("git status")) == "2 files have changed since the last commit."
+    (tmp_path / "Documents").mkdir(exist_ok=True); (tmp_path / "Documents" / "budget.xlsx").write_text("x")      # the search skips files that are not really there
     f = Rec(f"{tmp_path}/Documents/budget.xlsx\n/etc/passwd\n"); c3 = ctl(tmp_path, f)
     assert "budget.xlsx" in c3.execute(parse("find file budget")) and "passwd" not in c3.execute(parse("find file budget"))
 

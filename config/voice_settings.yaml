@@ -81,3 +81,4 @@ quiet_drop_below: 0.40     # a voice match below this AND words the recogniser d
 confirm_min_score: 0.55     # a spoken yes to a risky action needs at least this voice match
 hindsight_url: http://127.0.0.1:8888   # long-term memory (Hindsight, local, MIT). '' = built-in memory only. Start it with scripts/start_memory.sh; if it is not running nothing breaks
 hindsight_bank: vicktor
+file_search_dirs: []   # extra folders or drives Vicktor/Doom may search by voice, on top of Documents, Desktop, Downloads and Pictures. Example: ["~/Claude Code", "/Volumes/Archive"]

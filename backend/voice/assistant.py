@@ -904,12 +904,13 @@ class Assistant:
         shown = {k: ("<not logged>" if act.kind in ("remember", "correct_memory") and k == "text" else v) for k, v in act.params.items()}
         if self.memory is not None and act.kind in ("remember", "forget_memory", "forget_all_memories", "correct_memory"):
             self._emit("memory", value={"count": self.memory.count()})
-        self.log(f"action: {act.kind} {shown} -> {result}")
+        spoken_result = result.split("\n", 1)[0]               # a list (file results) is for the screen; only its first line is spoken or logged
+        self.log(f"action: {act.kind} {shown} -> {spoken_result}")
         if self.audit:
             self.audit.write("action", kind=act.kind, params=shown, risk=act.risk,
-                             speaker=h.speaker, persona=self.persona_key, result=result)
+                             speaker=h.speaker, persona=self.persona_key, result=spoken_result)
         if result:
-            self._speak(f"{self.responder.phrase('ack', 'Done.')} {result}", show=False)
+            self._speak(f"{self.responder.phrase('ack', 'Done.')} {spoken_result}", show=False)
         self.active_until = self.clock() + self.follow_window
 
     def reminder_due(self, text: str) -> None:

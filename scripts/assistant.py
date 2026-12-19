@@ -98,7 +98,8 @@ def main():
     root = Path(__file__).resolve().parents[1]
     from backend.automation.reminders import ReminderScheduler, ReminderStore
     reminders = ReminderStore(root / "data" / "reminders.db")
-    mac = MacController(projects={"vicktor": str(root), **(am.config.get("projects") or {})}, agent=AgentRunner(),
+    search_dirs = [Path(d).expanduser() for d in (am.config.get("file_search_dirs") or [])]
+    mac = MacController(search_dirs=search_dirs, projects={"vicktor": str(root), **(am.config.get("projects") or {})}, agent=AgentRunner(),
                         improver=SelfImprover(), training=training, reminders=reminders, exchange=lambda: resp.history[-2:], memory=memory)
     speaker = Speaker(am)
     speaker.set_persona(PERSONAS[start])

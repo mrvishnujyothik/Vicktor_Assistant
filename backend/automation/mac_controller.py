@@ -29,12 +29,15 @@ class MacController:
                  run: Callable = subprocess.run, apps: Optional[List[str]] = None,
                  on_stop: Optional[Callable[[], None]] = None, now: Callable = dt.datetime.now,
                  agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, training=None, reminders=None,
-                 exchange: Optional[Callable[[], list]] = None, memory=None):
+                 exchange: Optional[Callable[[], list]] = None, memory=None, search_dirs: Optional[List[Path]] = None):
         self.approved = [Path(p).expanduser().resolve() for p in (approved_dirs or
                          [HOME / "Documents", HOME / "Desktop", HOME / "Downloads", HOME / "Pictures"])]
         self.projects = {k.lower(): Path(v).expanduser() for k, v in (projects or {}).items()}
         self._run, self._apps, self.on_stop, self.now = run, apps, on_stop, now
         self.memory = memory
+        from backend.files.search import FileSearch           # Spotlight, limited to the folders you approved (+ any you add for search)
+        self.files = FileSearch(list(self.approved) + [Path(d) for d in (search_dirs or [])], run=run)
+        self.last_hits: list = []                               # what "open the first one" refers to
         self.reminders = reminders
         self.agent, self.notify = agent, notify
         self.improver, self.training, self.exchange = improver, training, exchange or (lambda: [])
@@ -240,19 +243,45 @@ class MacController:
             hits += [h for h in out.splitlines() if h and self._inside_approved(Path(h))]
         return hits[:10]
 
-    def do_find_file(self, name: str) -> str:
-        hits = self._spotlight(name)
-        if not hits:
-            return f"I found no files matching {name}."
-        names = ", ".join(Path(h).name for h in hits[:3])
-        return f"I found {len(hits)}. The first are {names}."
+    def do_find_file(self, name: str = "", kind: str = "", since: str = "") -> str:
+        from backend.files.search import summarize
+        if not (name.strip() or kind or since):
+            return "What should I look for?"
+        hits = self.files.search(name, kind=kind, since=since)
+        self.last_hits = hits
+        return summarize(hits, name.strip() or kind or since)
+
+    def _open_hit(self, h) -> str:
+        if not h.openable:                                      # an app, script or installer: showing it never runs it
+            self._ok("open", "-R", h.path)
+            return f"{h.name} could run code, so I showed it in Finder instead of opening it."
+        self._ok("open", h.path)
+        return f"Opening {h.name}."
 
     def do_open_file(self, name: str) -> str:
-        hits = self._spotlight(name)
+        hits = self.files.search(name, limit=1)
         if not hits:
             return f"I found no file called {name}."
-        self._ok("open", hits[0])
-        return f"Opening {Path(hits[0]).name}."
+        self.last_hits = hits
+        return self._open_hit(hits[0])
+
+    def _nth(self, n: int):
+        if not self.last_hits:
+            return None, "Search for something first, then I can open a result."
+        if not 1 <= n <= len(self.last_hits):
+            return None, f"There are only {len(self.last_hits)} results."
+        return self.last_hits[n - 1], ""
+
+    def do_open_result(self, n: int = 1) -> str:
+        h, why = self._nth(int(n))
+        return why if h is None else self._open_hit(h)
+
+    def do_reveal_result(self, n: int = 1) -> str:
+        h, why = self._nth(int(n))
+        if h is None:
+            return why
+        self._ok("open", "-R", h.path)
+        return f"Showing {h.name} in Finder."
 
     # -- media, windows, typing -----------------------------------------------
     def _front_app(self) -> str:
