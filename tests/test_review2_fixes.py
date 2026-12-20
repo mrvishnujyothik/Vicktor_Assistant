@@ -234,3 +234,43 @@ def test_the_shipped_daily_claude_cap_is_set():
     from pathlib import Path
     cfg = yaml.safe_load((Path(__file__).resolve().parents[1] / "config" / "voice_settings.yaml").read_text())
     assert cfg["providers"]["limits"]["claude"] == 50
+
+
+# ---------------------------------------------------------------- distance test scoring
+def _rows(d, wers, speech=-30.0, quality="ok", score=None):
+    return [{"distance": d, "ref": "Hello, Vicktor.", "text": "x" if quality != "rejected" else "", "wer": w, "quality": quality,
+             "speech_dbfs": speech, "score": score, "status": "verified" if (score or 0) >= 0.4 else "unknown",
+             "expects_wake": True, "woke": w == 0} for w in wers]
+
+
+def test_distance_grades_and_reach():
+    from backend.voice.distance import reach, summarise
+    rows = _rows(1, [0, 0, 0, 0]) + _rows(3, [0, 0, 0.5, 0.5]) + _rows(5, [1.0, 1.0, 0.5, 1.0])
+    s = summarise(rows, {1: -60.0, 3: -58.0, 5: -55.0})
+    assert [x["grade"] for x in s] == ["reliable", "marginal", "unreliable"]
+    assert s[0]["snr_db"] == 30.0 and s[0]["exact"] == 4 and s[0]["wake_hits"] == 4
+    assert reach(s) == 1
+
+
+def test_a_far_distance_never_counts_as_reach_if_a_nearer_one_failed():
+    from backend.voice.distance import reach, summarise
+    rows = _rows(1, [0, 0]) + _rows(3, [1.0, 1.0]) + _rows(5, [0, 0])
+    assert reach(summarise(rows, {})) == 1                      # 5 m looks fine but 3 m did not: do not claim 5
+
+
+def test_missed_speech_is_counted_and_nothing_reliable_is_reported_honestly():
+    from backend.voice.distance import format_report, summarise
+    s = summarise(_rows(2, [1.0, 1.0, 1.0, 1.0], quality="rejected", speech=-52.0), {2: -58.0})
+    assert s[0]["missed"] == 4 and s[0]["grade"] == "unreliable"
+    rep = format_report(s)
+    assert "not even the nearest" in rep and "very quiet speech" in rep or "above the room noise" in rep
+
+
+def test_advice_points_at_the_measured_cause():
+    from backend.voice.distance import advice, summarise
+    quiet = summarise(_rows(5, [1.0] * 4, speech=-50.0), {5: -52.0})            # SNR 2 dB
+    assert "above the room noise" in advice(quiet)[0]
+    clean_but_echoey = summarise(_rows(5, [1.0] * 4, speech=-25.0), {5: -60.0})  # loud and clean, yet wrong words
+    assert "echo" in advice(clean_but_echoey)[0]
+    weak_voice = summarise(_rows(5, [1.0] * 4, speech=-25.0, score=0.2), {5: -60.0})
+    assert any("Re-enrol" in t for t in advice(weak_voice))
