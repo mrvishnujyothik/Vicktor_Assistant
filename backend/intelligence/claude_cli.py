@@ -14,6 +14,8 @@ from types import SimpleNamespace
 import json
 from typing import Callable, Iterator, List, Optional
 
+from backend.system import claude_switch
+
 from .backup_brain import error_from
 
 
@@ -30,6 +32,7 @@ class _Session:
     and its prompt cache between turns, which is worth 1-2 s per answer compared with starting a process every time."""
 
     def __init__(self, cmd, env, popen):
+        claude_switch.guard()
         self.proc = popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                           env=env, cwd=tempfile.gettempdir())
         self.q: "queue.Queue" = queue.Queue()
@@ -247,6 +250,7 @@ class ClaudeCodeClient:
                "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--system-prompt", system]
         t_start = time.time()
         self.last_first_delta = None
+        claude_switch.guard()
         p = self.proc = self._popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                     text=True, env=env, cwd=tempfile.gettempdir())
         try:

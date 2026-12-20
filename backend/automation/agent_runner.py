@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from backend.system import claude_switch
 from backend.voice.assistant_text import first_sentences  # small helper kept in its own module
 
 ALLOWED_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash(git status:*)", "Bash(git diff:*)",
@@ -30,6 +31,9 @@ class AgentRunner:
     def start(self, task: str, project_dir: Path, on_done: Callable[[str], None]) -> bool:
         if self.busy:
             return False
+        if claude_switch.local_only():
+            on_done("Claude is switched off, so I can't run coding tasks right now.")
+            return True
         self.busy = True
         threading.Thread(target=self._work, args=(task, Path(project_dir), on_done), daemon=True, name="agent").start()
         return True
@@ -41,6 +45,7 @@ class AgentRunner:
             cmd = [self.binary, "-p", "--no-session-persistence", "--model", self.model,
                    "--permission-mode", "dontAsk", "--allowedTools", *ALLOWED_TOOLS,
                    "--append-system-prompt", SYSTEM]
+            claude_switch.guard()
             self.proc = self._popen(cmd, cwd=str(cwd), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE, text=True)
             out, err = self.proc.communicate(task, timeout=self.timeout)

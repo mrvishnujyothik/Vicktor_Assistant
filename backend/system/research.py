@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Callable, List, Optional
 
 from backend.automation.self_improver import NEVER, is_protected
+from backend.system import claude_switch
 from backend.system.backlog import Backlog, Issue
 from backend.system.evolution import EvolutionLog
 
@@ -81,6 +82,7 @@ def claude_ask(prompt: str, repo: Path, binary: str = "claude", model: str = "so
     cmd = [binary, "-p", "--no-session-persistence", "--model", model, "--permission-mode", "dontAsk", "--allowedTools", *tools,
            "--append-system-prompt", SYSTEM]
     try:
+        claude_switch.guard()
         p = popen(cmd, cwd=str(repo), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         out, _ = p.communicate(prompt, timeout=timeout)
         return out.strip() if p.returncode == 0 else None

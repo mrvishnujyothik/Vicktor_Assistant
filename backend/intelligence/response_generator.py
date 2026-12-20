@@ -86,6 +86,9 @@ class Responder:
         self.clock_time = time.time
         self._local_turn = False
         self._own_phrase = ""
+        self.local_brain = False                        # True when a small model on this Mac is the main brain and Claude is not used at all
+        if brain == "local":
+            brain = "none"                              # no Claude process or key is ever looked for
         if self.client is None and brain in ("auto", "cli") and shutil.which("claude"):
             from .claude_cli import ClaudeCodeClient      # uses your Claude subscription, no API credits
             self.client, self.brain_name = ClaudeCodeClient(persistent=persistent), "Claude subscription (Claude Code CLI)"
@@ -95,7 +98,15 @@ class Responder:
 
     @property
     def uses_claude(self) -> bool:
-        return self.client is not None
+        return self.client is not None and not self.local_brain
+
+    def use_local_brain(self) -> bool:
+        """Make the local model the main brain (Claude not used at all). False if the local model is not available."""
+        if self.backup is None or not self.backup.available():
+            return False
+        self.client, self.local_brain = self.backup, True
+        self.brain_name = f"local model on this Mac ({self.backup_name})"
+        return True
 
     def set_persona(self, key: Optional[str]) -> None:
         self.persona = PERSONAS.get(key or "")

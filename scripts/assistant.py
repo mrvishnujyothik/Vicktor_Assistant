@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Vicktor Phase 3: talk to it. Say 'Vicktor, what time is it?'  Ctrl+C to quit."""
 import argparse
+import os
 import subprocess
 import sys
 import threading
@@ -73,12 +74,15 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--model", default="base.en", help="Whisper model")
     p.add_argument("--barge-in", action="store_true", help="let speech interrupt Vicktor")
+    p.add_argument("--local", action="store_true", help="never use Claude: a small model on this Mac answers (nothing is sent anywhere)")
     p.add_argument("--no-automation", action="store_true", help="conversation only; no Mac control")
     p.add_argument("--no-voice-gate", action="store_true", help="skip speaker verification")
     p.add_argument("--no-ui", action="store_true", help="do not start the dashboard server")
     p.add_argument("--ui-port", type=int, default=8765)
     p.add_argument("--open", action="store_true", help="open the dashboard in your browser")
     a = p.parse_args()
+    if a.local:
+        os.environ["VICKTOR_LOCAL_ONLY"] = "1"      # read by every place that could start Claude
     load_env()
     boundary = BoundaryMonitor(Path(__file__).resolve().parents[1], audit=AuditLog(), profile=Path(__file__).resolve().parents[1] / "data" / "browser-profile")
     boundary.start()                      # policy file + credential audit now and every hour; fails closed
@@ -198,12 +202,15 @@ def main():
     }), root_dir / "data" / "capabilities.json", measurements=_measure, settings=_live_settings)
     resp = Responder(am.config.get("claude_model", "claude-haiku-5-5"), persona=start, self_knowledge=registry.prompt_block,
                      persona_models={"doom": am.config["doom_model"]} if am.config.get("doom_model") else None,
-                     address_as=am.config.get("address_as"), address_every=int(am.config.get("address_every", 10)), brain=am.config.get("brain", "auto"),
+                     address_as=am.config.get("address_as"), address_every=int(am.config.get("address_every", 10)), brain="local" if a.local else am.config.get("brain", "auto"),
                      persistent=bool(am.config.get("claude_persistent", True)), training=training)
     resp.warm()                            # start a warm Claude process per voice while the models load
-    if am.config.get("backup_brain", "ollama") != "off":
+    if a.local or am.config.get("backup_brain", "ollama") != "off":
         ok = resp.use_backup(model=am.config.get("backup_model", "qwen3.5:2b"))
         live["backup_ok"] = bool(ok)
+        if a.local:
+            print("LOCAL MODE: Claude is switched off. " + ("Answers come from the model on this Mac." if resp.use_local_brain() else
+                  "The local model is not available, so only built-in commands and simple answers work (is Ollama running?)."))
         print(f"Backup brain (when Claude's allowance runs out): {'local ' + resp.backup_name if ok else 'not available (is Ollama running with ' + resp.backup_name + '?)'}")
     if am.input_device() is None:
         def _waiting(t):
@@ -216,7 +223,7 @@ def main():
         print("Microphone found.", flush=True)
     mic, spk = am.input_device(), am.output_device()
     print(f"Mic: {mic.name} | Speaker: {spk.name if spk else 'none (text only)'} | "
-          f"Brain: {resp.brain_name if resp.uses_claude else 'local rules only (log in to Claude Code or set ANTHROPIC_API_KEY)'}")
+          f"Brain: {resp.brain_name if resp.client is not None else 'local rules only (log in to Claude Code or set ANTHROPIC_API_KEY)'}")
     root = Path(__file__).resolve().parents[1]
     from backend.automation.reminders import ReminderScheduler, ReminderStore
     reminders = ReminderStore(root / "data" / "reminders.db")
@@ -256,7 +263,7 @@ def main():
     if bus is not None:
         token = load_or_create(root_dir / "data" / "ui_token")     # stable across restarts
         bus.emit("devices", value={"mic": mic.name, "speaker": spk.name if spk else None,
-                                   "brain": resp.brain_name if resp.uses_claude else "Local rules only",
+                                   "brain": resp.brain_name if resp.client is not None else "Local rules only",
                                    "duplex": asst.barge_in})
         bus.emit("gate", value={"enabled": verifier is not None, "profile": prof.name if prof else None,
                                 "threshold": float(am.config.get("speaker_threshold", 0.45))})
@@ -268,7 +275,7 @@ def main():
             ver = "dev"
         bus.emit("memory", value={"count": memory.count()})
         bus.emit("audio", value=am.status())
-        asst.privacy_fn = lambda: privacy_summary(am.config, resp.brain_name if resp.uses_claude else "nothing (local rules only)", usage)
+        asst.privacy_fn = lambda: privacy_summary(am.config, resp.brain_name if resp.uses_claude else "nothing (runs on this Mac)", usage)
         bus.emit("privacy", value=asst.privacy_fn())
         serve(create_app(bus, asst, token, version=ver, memory=memory, metrics=metrics, audio=am, daie=scheduler.snapshot,
                          daie_stop=lambda: mac.do_daie_control("stop")), a.ui_port)

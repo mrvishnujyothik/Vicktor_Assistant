@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
+from backend.system import claude_switch
 from backend.voice.assistant_text import first_sentences
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -342,6 +343,7 @@ class SelfImprover:
         cmd = [self.binary, "-p", "--no-session-persistence", "--model", self.model, "--permission-mode", "dontAsk",
                "--allowedTools", *ALLOWED_TOOLS, "--append-system-prompt", SYSTEM]
         try:
+            claude_switch.guard()
             self.proc = self._popen(cmd, cwd=str(wt), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE, text=True)
             out, _ = self.proc.communicate(prompt, timeout=self.timeout)

@@ -274,3 +274,42 @@ def test_advice_points_at_the_measured_cause():
     assert "echo" in advice(clean_but_echoey)[0]
     weak_voice = summarise(_rows(5, [1.0] * 4, speech=-25.0, score=0.2), {5: -60.0})
     assert any("Re-enrol" in t for t in advice(weak_voice))
+
+
+# ---------------------------------------------------------------- local-only mode: nothing may start Claude
+def test_local_only_blocks_every_claude_launch(monkeypatch, tmp_path):
+    from backend.automation.agent_runner import AgentRunner
+    from backend.system import claude_switch
+    monkeypatch.setenv("VICKTOR_LOCAL_ONLY", "1")
+    started = []
+    ar = AgentRunner(popen=lambda *a, **k: started.append(a), runs_dir=tmp_path)
+    said = []
+    assert ar.start("fix the tests", tmp_path, said.append) is True
+    assert started == [] and "switched off" in said[0]
+    with pytest.raises(claude_switch.ClaudeOff):
+        claude_switch.guard()
+    from backend.system.research import claude_ask
+    with pytest.raises(claude_switch.ClaudeOff):
+        claude_ask("hi", tmp_path, popen=lambda *a, **k: started.append(a))
+    assert started == []
+    monkeypatch.delenv("VICKTOR_LOCAL_ONLY")
+    claude_switch.guard()                                          # off again: no error
+
+
+def test_the_local_brain_answers_without_claude(monkeypatch):
+    from backend.intelligence.response_generator import Responder
+
+    class Local:
+        def available(self): return True
+        def stream(self, model, system, messages):
+            yield "A firewall filters network traffic."
+
+    monkeypatch.setenv("VICKTOR_LOCAL_ONLY", "1")
+    r = Responder(brain="local", persona="doom")
+    assert r.client is None and not r.uses_claude                 # no Claude client was even built
+    r.backup, r.backup_name = Local(), "qwen3.5:2b"
+    assert r.use_local_brain() is True and r.local_brain and not r.uses_claude
+    assert "firewall" in " ".join(r.reply_stream("what is a firewall"))
+    r2 = Responder(brain="local")
+    r2.backup = type("Gone", (), {"available": lambda self: False})()
+    assert r2.use_local_brain() is False and r2.client is None
