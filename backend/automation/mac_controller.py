@@ -30,7 +30,7 @@ class MacController:
     def __init__(self, approved_dirs: Optional[List[Path]] = None, projects: Optional[Dict[str, str]] = None,
                  run: Callable = subprocess.run, apps: Optional[List[str]] = None,
                  on_stop: Optional[Callable[[], None]] = None, now: Callable = dt.datetime.now,
-                 agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, developer=None, deployer=None, training=None, reminders=None, capabilities=None, insights=None, profile=None, researcher=None, evolution=None,
+                 agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, developer=None, deployer=None, adapter=None, training=None, reminders=None, capabilities=None, insights=None, profile=None, researcher=None, evolution=None,
                  exchange: Optional[Callable[[], list]] = None, memory=None, search_dirs: Optional[List[Path]] = None):
         self.approved = [Path(p).expanduser().resolve() for p in (approved_dirs or
                          [HOME / "Documents", HOME / "Desktop", HOME / "Downloads", HOME / "Pictures"])]
@@ -49,6 +49,7 @@ class MacController:
         self.researcher, self.evolution = researcher, evolution
         self.developer = developer
         self.deployer = deployer
+        self.adapter = adapter
 
     # -- helpers -----------------------------------------------------------
     def installed_apps(self) -> List[str]:
@@ -494,6 +495,15 @@ class MacController:
         if not self.deployer.start(fn, done):
             return "I'm still working on the previous upgrade step."
         return "On it. " + working
+
+    def do_daie_adapt(self, which: str = "show") -> str:
+        if self.adapter is None:
+            return "Self-adjustment isn't set up."
+        if which == "apply":
+            return self.adapter.apply(user_initiated=True)
+        if which == "undo":
+            return self.adapter.undo()
+        return self.adapter.explain()
 
     def do_daie_summary(self) -> str:
         return self.deployer.summary() if self.deployer else "Deployment isn't set up."

@@ -33,6 +33,7 @@ from backend.system.daie_state import DaieSettings, Usage  # noqa: E402
 from backend.system.development import Developer  # noqa: E402
 from backend.system.evaluation import Evaluator  # noqa: E402
 from backend.system.deployment import Deployer  # noqa: E402
+from backend.system.adaptation import Adapter  # noqa: E402
 from backend.policy.safemode import BootGuard, KillSwitch  # noqa: E402
 from backend.voice.assistant import Assistant  # noqa: E402
 from backend.voice.audio_manager import AudioManager  # noqa: E402
@@ -115,6 +116,11 @@ def main():
     evaluator = Evaluator(root_, root_ / "data" / "eval")
     developer = Developer(researcher, improver, evaluator, backlog, evolution, daie_usage, daie_settings)
     deployer = Deployer(improver, evaluator, backlog, evolution, root_ / "data" / "deploy_state.json")
+    adapter = Adapter(telemetry, daie_settings, evolution, root_ / "data" / "adaptations.json")
+    if not safe_mode:                                   # safe mode runs the config file as written, with no tuned values
+        am.config.update(adapter.overlay())
+    for line in adapter.review():                       # did the last adjustment help? undo it if it made things worse
+        print("ADJUSTMENT REVIEW:", line)
     hs_url = str(am.config.get("hindsight_url") or "")
     if hs_url:                                       # Hindsight on top of the old store; the old store stays the fallback
         from backend.memory.hindsight_memory import HindsightMemory
@@ -172,7 +178,7 @@ def main():
     reminders = ReminderStore(root / "data" / "reminders.db")
     search_dirs = [Path(d).expanduser() for d in (am.config.get("file_search_dirs") or [])]
     mac = MacController(search_dirs=search_dirs, projects={"vicktor": str(root), **(am.config.get("projects") or {})}, agent=AgentRunner(),
-                        improver=improver, developer=developer, deployer=deployer, capabilities=registry, insights=insights, profile=profile, researcher=researcher, evolution=evolution, training=training, reminders=reminders, exchange=lambda: resp.history[-2:], memory=memory)
+                        improver=improver, developer=developer, deployer=deployer, adapter=adapter, capabilities=registry, insights=insights, profile=profile, researcher=researcher, evolution=evolution, training=training, reminders=reminders, exchange=lambda: resp.history[-2:], memory=memory)
     speaker = Speaker(am)
     speaker.set_persona(PERSONAS[start])
     speaker.warm(PERSONAS.values())        # pre-load both voices: switching Vicktor <-> Doom is instant
@@ -194,6 +200,7 @@ def main():
                      automation=None if a.no_automation else mac, audit=AuditLog(), bus=bus, memory=memory, metrics=metrics, usage=usage, profile=profile)
     if hasattr(memory, "idle_since"):
         memory.idle_since = asst.idle_for              # Hindsight remembers only while you are quiet
+    adapter.live = lambda key, value: setattr(asst, "merge_s", float(value)) if key == "merge_window_s" else None      # takes effect now
     ReminderScheduler(reminders, asst.reminder_due).start()          # spoken or shown when a reminder you set comes due
     if bus is not None:
         token = load_or_create(root_dir / "data" / "ui_token")     # stable across restarts

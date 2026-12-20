@@ -94,6 +94,8 @@ class Telemetry:
             elif t == "brain":
                 v = ev.get("value") or {}
                 self.record_event("brain", "ok" if v.get("ok", True) else "degraded", detail=v.get("detail", ""))
+            elif t == "hold":
+                self.record_event("hold", ev.get("outcome", ""), window=ev.get("window"))
             elif t == "reply":
                 self.record_event("reply", "", ev.get("persona", ""), text=ev.get("text", ""))
             elif t == "note" and str(ev.get("text", "")).startswith("Interrupted"):

@@ -776,6 +776,8 @@ class Assistant:
 
     def _respond_or_hold(self, command: str, h) -> None:
         full = (self._held + " " + command).strip() if (self._held and not h.woke) else command
+        if self._held and not h.woke:
+            self._emit("hold", outcome="merged", window=self.merge_s)      # evidence for the merge-window adjustment
         self._doubt = (self._doubt and bool(self._held) and not h.woke) or (not h.typed and getattr(h, "stt_conf", 1.0) < self.unsure_below)
         self._cancel_held()
         # judge completeness from the *transcript as spoken* (Whisper adds . ? ! when a sentence is finished);
@@ -810,6 +812,7 @@ class Assistant:
             expire.daemon = True
             expire.start()
             return                                               # never answer or act on half a sentence
+        self._emit("hold", outcome="flushed", window=self.merge_s)      # the wait ended with no continuation: answering now
         self._held = ""
         self._respond(text, self._doubt)
 

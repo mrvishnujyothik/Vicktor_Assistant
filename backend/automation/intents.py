@@ -179,6 +179,12 @@ def parse(text: str) -> Optional[Action]:
     if re.match(r"^(?:that (?:was|is|wasn'?t|isn'?t)|you (?:got|were|misunderstood|are)|(?:wrong|incorrect|bad answer|not what i asked)|"
                 r"too (?:slow|long|short|fast)|you (?:keep|always)|that'?s not (?:right|what))\b", t):
         return Action("feedback", SAFE, {"note": t}, "noting that for later")
+    if re.match(r"^(?:what would you adjust|(?:show|propose|suggest) (?:me )?(?:an |the |your )?(?:adjustments?|tuning)|how long do you wait for me)\b", t):
+        return Action("daie_adapt", SAFE, {"which": "show"}, "checking whether my waiting time needs adjusting")
+    if re.match(r"^(?:apply|make|do) (?:the |that )?(?:adjustment|tuning)$", t):
+        return Action("daie_adapt", CONFIRM, {"which": "apply"}, "adjust how long I wait for you to finish a thought (reversible)")
+    if re.match(r"^(?:undo|revert|roll ?back) (?:the |your )?(?:last |latest )?(?:adjustment|tuning)$", t):
+        return Action("daie_adapt", CONFIRM, {"which": "undo"}, "undo my last adjustment")
     if re.match(r"^(?:show|read|give|tell) (?:me )?(?:the |your )?(?:upgrade|candidate|improvement|deployment) (?:summary|proposal)$|^what (?:are you|do you want) (?:about )?to deploy\b", t):
         return Action("daie_summary", SAFE, describe="reading the summary of the staged upgrade")
     if re.match(r"^(?:test|evaluate|measure|check) (?:the |your )?(?:new |staged )?(?:upgrade|candidate|improvement|implementation)$", t):
