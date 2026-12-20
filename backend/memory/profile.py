@@ -25,6 +25,8 @@ from typing import Callable, Dict, List, Optional
 from .store import DB, _SECRET, _terms
 
 TRUSTED_SOURCES = ("owner-voice", "typed")
+REPORTING = {"says", "said", "think", "thinks", "thought", "told", "tells", "believes", "believed", "asked", "asks", "claims", "claimed",
+             "feels", "felt", "knows", "knew", "wants", "wanted", "likes", "liked", "loves", "hates", "saw", "heard", "wrote", "mentioned"}
 EXPLICIT, CORRECTION, REPEAT_STEP, CAP = 0.90, 0.95, 0.03, 0.99
 HALF_LIFE_DAYS = 365.0
 FRESH_S = 180.0                                   # how long "no, it's ..." refers to the fact just used or learned
@@ -157,6 +159,8 @@ class OwnerProfile:
         if m:
             return [self.set_fact("answer length", "short" if m.group(1).lower() in SHORT else "detailed", "preference", source)]
         m = MY_SLOT.match(t)
+        if m and set(m.group(1).lower().split()) & REPORTING:
+            return []                                    # "my friend says Victor is nicer" reports what someone said; it is not a fact about you
         if m:
             corrected = bool(re.match(r"^(?:actually|no|correction)\b", t, re.I))
             r = self.set_fact(m.group(1), m.group(2), "fact", source, base=CORRECTION if corrected else EXPLICIT)

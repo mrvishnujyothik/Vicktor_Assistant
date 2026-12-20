@@ -25,8 +25,12 @@ function toRows(entries: Entry[], showIgnored: boolean): Row[] {
   return rows;
 }
 
-function MatchBadge({ score, threshold }: { score: number; threshold?: number }) {
-  if (score <= 0) return <span className="chip" title="No voice match score was recorded for this line.">no match recorded</span>;
+function MatchBadge({ score, threshold, status }: { score: number; threshold?: number; status?: string }) {
+  if (score <= 0) {
+    const why = status === "too_short" ? ["too short to check", "Too little speech to compare with your voice, so the voice gate could not score it."]
+      : status === "unchecked" ? ["not checked", "The voice gate did not check this line."] : ["no score", "No voice match score was recorded for this line."];
+    return <span className="chip" title={why[1]}>{why[0]}</span>;
+  }
   const th = threshold ?? 0.4;
   const tone = score >= th ? "good" : score >= th - 0.1 ? "near" : "low";
   return (
@@ -53,7 +57,7 @@ export function Conversation({ entries, threshold, showIgnored, thinking = false
     <div key={e.id} className={`msg user${e.ignored ? " ignored" : ""}`}>
       <div className="meta">
         {e.typed ? "You" : e.speaker ? "You" : "Unrecognised voice"} · {dayLabel(e.ts)} {hhmm(e.ts)}
-        {e.typed ? <span className="chip">typed</span> : <MatchBadge score={e.score} threshold={threshold} />}
+        {e.typed ? <span className="chip">typed</span> : <MatchBadge score={e.score} threshold={threshold} status={e.status} />}
         {e.ignored && <span className="chip warn">ignored{WHY[e.reason] ? ` — ${WHY[e.reason]}` : ""}</span>}
       </div>
       <div className="bubble">{e.text}</div>

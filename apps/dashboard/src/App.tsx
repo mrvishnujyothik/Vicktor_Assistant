@@ -21,6 +21,7 @@ const HINT: Record<AssistantState, string> = {
   speaking: "Talk over me to interrupt.",
   muted: "The microphone is off. Typing still works.",
 };
+const MAX_TEXT = 600;                                   // the server refuses anything longer, so say so instead of cutting it
 type Theme = "auto" | "light" | "dark";
 const NEXT_THEME: Record<Theme, Theme> = { auto: "light", light: "dark", dark: "auto" };
 const THEME_ICON: Record<Theme, string> = { auto: "◐", light: "☀", dark: "☾" };
@@ -115,8 +116,9 @@ export function App() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const t = text.trim();
-    if (!t) return;
-    if (await act("Command", () => api.say(t))) setText("");   // keep what you typed if it was not delivered
+    if (!t || t.length > MAX_TEXT) return;
+    setText("");                                          // clear at once so a quick second message is not wiped by the first one's reply
+    if (!(await act("Command", () => api.say(t)))) setText((cur) => cur || t);      // not delivered: give it back (unless you already typed something new)
   };
   const ignoredCount = view.entries.filter((e) => e.kind === "user" && e.ignored).length;
   const noMic = view.connected && view.audio && view.audio.input === null;
@@ -186,8 +188,9 @@ export function App() {
           <Conversation entries={view.entries} threshold={view.gate.threshold} showIgnored={showIgnored} thinking={!offline && view.state === "thinking"} persona={view.persona} />
           <form className="composer" onSubmit={submit}>
             <input ref={input} value={text} onChange={(e) => setText(e.target.value)} placeholder={`Type a command for ${name}…  ( / to focus)`}
-                   aria-label="Type a command" maxLength={600} autoComplete="off" />
-            <button className="btn primary" type="submit" disabled={!text.trim() || offline} title={offline ? "Not connected" : !text.trim() ? "Type a command first" : "Send"}>Send</button>
+                   aria-label="Type a command" autoComplete="off" aria-invalid={text.length > MAX_TEXT} />
+            {text.length > MAX_TEXT - 120 && <span className={`count${text.length > MAX_TEXT ? " over" : ""}`} role="status">{text.length}/{MAX_TEXT}{text.length > MAX_TEXT ? " — too long, shorten it" : ""}</span>}
+            <button className="btn primary" type="submit" disabled={!text.trim() || offline || text.length > MAX_TEXT} title={offline ? "Not connected" : !text.trim() ? "Type a command first" : text.length > MAX_TEXT ? `Too long (max ${MAX_TEXT})` : "Send"}>Send</button>
           </form>
         </section>
 

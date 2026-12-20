@@ -29,6 +29,24 @@ ACTION_NOTE = ("[You can operate the owner's Mac, but only through these fixed p
                "clearly one of these, even in different words or after a mishearing, reply with ONLY one line: ACTION: <that phrase> . "
                "Nothing else; the system announces the result. Otherwise answer normally and never claim you did something you did not.] ")
 ACTION_LINE = re.compile(r"^ACTION:\s*(.+)$", re.I | re.S)
+MEMORY_WRITES = {"remember", "note", "learn", "correct_memory"}
+SAVE_WORDS = re.compile(r"\b(?:remember|save|note|write down|keep in mind|memori[sz]e|don'?t forget|learn)\b", re.I)
+_WORDS_TO_N = {"one": 1, "1": 1, "a single": 1, "single": 1, "two": 2, "2": 2, "three": 3, "3": 3}
+
+
+def sentence_cap(text: str) -> int:
+    """'in one sentence', 'in two sentences', 'a single sentence' -> 1, 2, 1. Anything else: no cap (0)."""
+    m = re.search(r"\b(?:in|within|using|with|just|only|as)?\s*(a single|single|one|1|two|2|three|3)\s+sentences?\b", text.lower())
+    return _WORDS_TO_N.get(m.group(1), 0) if m else 0
+
+
+def split_sentences(text: str) -> list:
+    return [s for s in re.split(r"(?<=[.!?])\s+", text.strip()) if s]
+
+
+def _mostly_non_latin(text: str) -> bool:
+    letters = [c for c in text if c.isalpha()]
+    return len(letters) >= 3 and sum(1 for c in letters if ord(c) > 0x024F) / len(letters) > 0.5
 READ_ONLY = {"emergency_stop", "status", "lessons", "recall", "git_status", "find_file", "feedback"}
 STRICT_STOP = re.compile(r"^(?:ok(?:ay)? |please |hey )*(stop|cancel|quiet|shut up|never ?mind|be quiet|enough|silence)"
                          r"(?: (?:it|that|talking|now|please|everything|responding|listening|speaking))*$")
@@ -381,7 +399,8 @@ class Assistant:
         if h.woke:
             self._last_text, self._last_text_t = full_norm, now      # an accepted call: an identical one a moment later is the same audio
         doubtful = (getattr(h, "quality", "ok") == "low" or getattr(h, "stt_conf", 1.0) < self.unsure_below)
-        if (not h.typed and not h.woke and not activating and not stop_now and self.gated and h.speaker_score < self.low_match and doubtful):
+        if (not h.typed and not h.woke and not activating and not stop_now and self.gated and h.speaker_score < self.low_match and doubtful
+                and now >= getattr(self, "_call_grace_until", 0.0)):
             # a borderline voice match AND words the recogniser was unsure of: most likely TV or someone else. Say nothing aloud;
             # show it quietly. (A clear line, or any line that matches your voice, is still answered.)
             self.log(f"(didn't catch that: voice match {h.speaker_score}, unsure words) {redact(h.text)!r}")
@@ -419,6 +438,9 @@ class Assistant:
             self.active_until = 0.0                               # "close Vicktor": the name is stripped from the command, so check the whole line
             self._speak(self.responder.phrase("sleep", "Okay. Say Vicktor when you need me."))
             return
+        if _mostly_non_latin(command):
+            self._speak("I can only understand English right now. Other languages, Kannada included, are not set up yet.")
+            return
         cl = self.patterns.process(command)                       # fillers, stutters, "no wait, ...", false starts, unfinished sentences
         if command.strip() and not cl.text.strip() and not (activating or cl.topic_change):
             if in_conversation:
@@ -435,6 +457,8 @@ class Assistant:
         if command.strip():
             self._update_mood(command, h)
         self.log(f"you ({h.speaker or 'unverified'}): {redact(command) or '(wake word only)'}")
+        if h.woke and not command.strip():
+            self._call_grace_until = now + self.CALL_GRACE_S         # "Hello Doom," ... pause ... "what time is it?" is one request
         if self.pending and now < self.pending[1]:
             act, expires = self.pending
             said = command.strip().lower()
@@ -565,6 +589,18 @@ class Assistant:
         h = getattr(self, "_last_h", None)
         if act is None or h is None:
             self._speak("I understood that, but I can't do it yet.")
+            return
+        if act.kind in MEMORY_WRITES and not SAVE_WORDS.search(self._routed_from or ""):
+            self.log(f"(refused: Claude asked to save something you did not ask to save) {phrase!r}")
+            if self.audit:
+                self.audit.write("routed_refused", phrase=phrase, why="no explicit save request", speaker=h.speaker)
+            return                                                      # a "yes" or a remark is never a request to write memory
+        if (act.kind not in READ_ONLY and not getattr(h, "typed", False) and self.gated
+                and getattr(h, "speaker_score", 1.0) < self.confirm_min):
+            self.log(f"(refused: voice match {h.speaker_score} below {self.confirm_min} for a model-chosen action) {phrase!r}")
+            if self.audit:
+                self.audit.write("routed_refused", phrase=phrase, why="weak voice", score=h.speaker_score, speaker=h.speaker)
+            self._speak("I didn't recognise your voice well enough to do that. Say it again, or type it.")
             return
         self.log(f"claude routed -> {phrase!r}")
         if self.audit:
@@ -774,6 +810,7 @@ class Assistant:
             self._timer = None
         self._held = ""
 
+    CALL_GRACE_S = 10.0                       # after a bare "Hello Doom", the next line is the question even if it is weak or unsure
     CLEAR_MARGIN = 0.15                       # a continuation this far above the unsure line clears doubt carried from a held fragment
 
     def _respond_or_hold(self, command: str, h) -> None:
@@ -876,6 +913,7 @@ class Assistant:
             self.memory.observe(command)                        # background, only when you are quiet; never on the speaking path
         routed: list = []
         norm_cmd = re.sub(r"\s+", " ", re.sub(r"[^\w\s']", " ", command.lower())).strip()
+        cap = sentence_cap(command)                                  # "in one sentence" is a limit, not a hint
         stream = (self.responder.reply_stream(command) if hasattr(self.responder, "reply_stream")
                   else iter([self.responder.reply(command)]))
         q: "queue.Queue" = queue.Queue()
@@ -883,9 +921,11 @@ class Assistant:
         self._inflight = True
 
         def pump() -> None:
-            t_pump, got = self.clock(), False
+            t_pump, got, sent_count = self.clock(), False, 0
             try:
                 for sent in stream:
+                    if cap and sent_count >= cap and not ACTION_LINE.match(sent.strip()):
+                        break                                          # the answer is as long as you asked for
                     if not got and self.metrics is not None:
                         got = True
                         self.metrics.record("claude_first", self.clock() - t_pump)
@@ -896,6 +936,7 @@ class Assistant:
                     if routed:
                         continue                                       # ignore any chatter after the action line
                     q.put(sent)
+                    sent_count += len(split_sentences(sent))
             except Exception as e:
                 q.put(f"Something went wrong: {type(e).__name__}.")
             finally:
