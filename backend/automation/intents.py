@@ -106,6 +106,13 @@ def parse(text: str) -> Optional[Action]:
                 r"what (?:went wrong|mistakes did you make|did you get wrong)(?: today| lately| this week)?|find out why your (?:responses|answers) are (?:inaccurate|wrong|slow)|"
                 r"(?:review|check) your (?:own )?performance)\b", t):
         return Action("performance", SAFE, {"which": "report"}, "reviewing my own performance")
+    m = re.match(r"^(?:investigate|research|look into|find out why|find (?:me )?a better|work out why|plan (?:an? )?(?:improvement|fix) (?:for|to))\s*(.*)$", t)
+    if m and re.search(r"\b(?:your|you|yourself|iss[- ]?\d+|engine|model|recogni[sz]\w*|response|responses|memory|voice|speech|latency|accura\w+|backlog|issue|problem|weakness)\b", t):
+        return Action("daie_research", SAFE, {"ref": m.group(1).strip()[:160]}, "researching an improvement (reading my code, changing nothing)")
+    if re.match(r"^(?:show|list|what are) (?:me )?(?:your |the )?(?:improvement )?(?:plans|proposals)\b|^what (?:do|did) you (?:propose|plan)\b", t):
+        return Action("daie_plans", SAFE, describe="listing my improvement plans")
+    if re.match(r"^(?:show|tell|give) (?:me )?(?:your |the )?(?:complete |full |whole )?(?:evolution )?(?:history|evolution)\b|^show me what you(?:'ve| have)? improved\b|^what have you improved\b", t):
+        return Action("daie_history", SAFE, describe="reading my evolution history")
     if re.match(r"^(?:what (?:can(?:'| )?t|cannot|can not) you (?:measure|detect|see|tell|judge) about yourself|what are your blind spots|what (?:do|did) you not know about your own performance)\b", t):
         return Action("performance", SAFE, {"which": "blind"}, "listing what I cannot measure about myself")
     if re.match(r"^(?:show|read|list|what(?:'s| is| are)) (?:me )?(?:your |my |the )?(?:improvement )?(?:backlog|open issues|weaknesses|known problems|known issues)\b", t):

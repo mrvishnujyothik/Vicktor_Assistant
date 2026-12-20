@@ -30,7 +30,7 @@ class MacController:
     def __init__(self, approved_dirs: Optional[List[Path]] = None, projects: Optional[Dict[str, str]] = None,
                  run: Callable = subprocess.run, apps: Optional[List[str]] = None,
                  on_stop: Optional[Callable[[], None]] = None, now: Callable = dt.datetime.now,
-                 agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, training=None, reminders=None, capabilities=None, insights=None, profile=None,
+                 agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, training=None, reminders=None, capabilities=None, insights=None, profile=None, researcher=None, evolution=None,
                  exchange: Optional[Callable[[], list]] = None, memory=None, search_dirs: Optional[List[Path]] = None):
         self.approved = [Path(p).expanduser().resolve() for p in (approved_dirs or
                          [HOME / "Documents", HOME / "Desktop", HOME / "Downloads", HOME / "Pictures"])]
@@ -46,6 +46,7 @@ class MacController:
         self.capabilities = capabilities
         self.insights = insights
         self.profile = profile
+        self.researcher, self.evolution = researcher, evolution
 
     # -- helpers -----------------------------------------------------------
     def installed_apps(self) -> List[str]:
@@ -463,6 +464,28 @@ class MacController:
         if self.insights is None:
             return "I'm not recording my performance yet, so I can't judge it."
         return {"backlog": self.insights.backlog_text, "blind": self.insights.blind_spots_text}.get(which, self.insights.report)()
+
+    def do_daie_research(self, ref: str = "") -> str:
+        """Phase 5: write a plan for one issue or topic. Reads code only; nothing is changed. The first line is spoken, the rest is shown."""
+        if self.researcher is None:
+            return "Improvement research isn't set up."
+        ref = ref.strip()
+        try:
+            plan = self.researcher.plan(ref) if (not ref or self.researcher.find_issue(ref)) else self.researcher.plan(topic=ref)
+        except LookupError as e:
+            return str(e)
+        return plan.text()
+
+    def do_daie_plans(self) -> str:
+        if self.researcher is None:
+            return "Improvement research isn't set up."
+        rows = self.researcher.all()
+        if not rows:
+            return "I haven't written any improvement plans yet. Say 'investigate' followed by what to look into."
+        return f"I have {len(rows)} plan(s), all proposals only:\n" + "\n".join(f"- {p.id} for {p.issue_id or p.topic[:40]} ({p.source}): {p.chosen.title}" for p in rows[-8:])
+
+    def do_daie_history(self) -> str:
+        return self.evolution.text() if self.evolution else "I'm not keeping an evolution history yet."
 
     def do_capabilities(self, which: str = "all") -> str:
         """Answers from the checked registry, never from memory: first line is spoken, the rest is shown on screen."""

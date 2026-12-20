@@ -27,6 +27,9 @@ from backend.memory.profile import OwnerProfile  # noqa: E402
 from backend.system.backlog import Backlog  # noqa: E402
 from backend.system.detector import Detector  # noqa: E402
 from backend.system.insights import Insights  # noqa: E402
+from backend.system.research import Researcher  # noqa: E402
+from backend.system.evolution import EvolutionLog  # noqa: E402
+from backend.system.daie_state import DaieSettings, Usage  # noqa: E402
 from backend.voice.assistant import Assistant  # noqa: E402
 from backend.voice.audio_manager import AudioManager  # noqa: E402
 from backend.security.secrets_manager import get_fernet  # noqa: E402
@@ -86,6 +89,9 @@ def main():
     metrics.sink = telemetry.record_latency
     metrics.event_sink = telemetry.record_signal               # every timed stage is kept across sessions
     backlog = Backlog(Path(__file__).resolve().parents[1] / "data" / "backlog.json")
+    evolution = EvolutionLog()
+    daie_settings = DaieSettings()
+    researcher = Researcher(backlog, Path(__file__).resolve().parents[1], evolution=evolution, usage=Usage(settings=daie_settings), settings=daie_settings)
     insights = Insights(telemetry, backlog, Detector(telemetry, backlog, memory=memory, profile=profile))
     hs_url = str(am.config.get("hindsight_url") or "")
     if hs_url:                                       # Hindsight on top of the old store; the old store stays the fallback
@@ -144,7 +150,7 @@ def main():
     reminders = ReminderStore(root / "data" / "reminders.db")
     search_dirs = [Path(d).expanduser() for d in (am.config.get("file_search_dirs") or [])]
     mac = MacController(search_dirs=search_dirs, projects={"vicktor": str(root), **(am.config.get("projects") or {})}, agent=AgentRunner(),
-                        improver=SelfImprover(enabled=lambda: (boundary.daie_enabled, boundary.reason)), capabilities=registry, insights=insights, profile=profile, training=training, reminders=reminders, exchange=lambda: resp.history[-2:], memory=memory)
+                        improver=SelfImprover(enabled=lambda: (boundary.daie_enabled, boundary.reason)), capabilities=registry, insights=insights, profile=profile, researcher=researcher, evolution=evolution, training=training, reminders=reminders, exchange=lambda: resp.history[-2:], memory=memory)
     speaker = Speaker(am)
     speaker.set_persona(PERSONAS[start])
     speaker.warm(PERSONAS.values())        # pre-load both voices: switching Vicktor <-> Doom is instant
