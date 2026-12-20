@@ -32,6 +32,8 @@ from backend.system.evolution import EvolutionLog  # noqa: E402
 from backend.system.daie_state import DaieSettings, Usage  # noqa: E402
 from backend.system.development import Developer  # noqa: E402
 from backend.system.evaluation import Evaluator  # noqa: E402
+from backend.system.deployment import Deployer  # noqa: E402
+from backend.policy.safemode import BootGuard, KillSwitch  # noqa: E402
 from backend.voice.assistant import Assistant  # noqa: E402
 from backend.voice.audio_manager import AudioManager  # noqa: E402
 from backend.security.secrets_manager import get_fernet  # noqa: E402
@@ -96,9 +98,23 @@ def main():
     daie_usage = Usage(settings=daie_settings)
     researcher = Researcher(backlog, Path(__file__).resolve().parents[1], evolution=evolution, usage=daie_usage, settings=daie_settings)
     insights = Insights(telemetry, backlog, Detector(telemetry, backlog, memory=memory, profile=profile))
-    improver = SelfImprover(enabled=lambda: (boundary.daie_enabled, boundary.reason))
-    developer = Developer(researcher, improver, Evaluator(Path(__file__).resolve().parents[1], Path(__file__).resolve().parents[1] / "data" / "eval"),
-                          backlog, evolution, daie_usage, daie_settings)
+    guard, kill = BootGuard(), KillSwitch()
+    safe_mode = guard.begin()                          # three starts in a row that never got healthy means safe mode
+    if safe_mode:
+        print("SAFE MODE: the last starts did not complete, so self-improvement is off. Fix the cause, then run scripts/daie.py safe-clear.")
+    threading.Timer(60.0, guard.healthy).start()       # a start that ran a minute is a healthy start
+
+    def improve_gate():
+        if safe_mode:
+            return False, "I'm in safe mode after repeated failed starts."
+        if kill.is_on():
+            return False, "The kill switch is on: " + kill.reason()
+        return boundary.daie_enabled, boundary.reason
+    improver = SelfImprover(enabled=improve_gate)
+    root_ = Path(__file__).resolve().parents[1]
+    evaluator = Evaluator(root_, root_ / "data" / "eval")
+    developer = Developer(researcher, improver, evaluator, backlog, evolution, daie_usage, daie_settings)
+    deployer = Deployer(improver, evaluator, backlog, evolution, root_ / "data" / "deploy_state.json")
     hs_url = str(am.config.get("hindsight_url") or "")
     if hs_url:                                       # Hindsight on top of the old store; the old store stays the fallback
         from backend.memory.hindsight_memory import HindsightMemory
@@ -156,7 +172,7 @@ def main():
     reminders = ReminderStore(root / "data" / "reminders.db")
     search_dirs = [Path(d).expanduser() for d in (am.config.get("file_search_dirs") or [])]
     mac = MacController(search_dirs=search_dirs, projects={"vicktor": str(root), **(am.config.get("projects") or {})}, agent=AgentRunner(),
-                        improver=improver, developer=developer, capabilities=registry, insights=insights, profile=profile, researcher=researcher, evolution=evolution, training=training, reminders=reminders, exchange=lambda: resp.history[-2:], memory=memory)
+                        improver=improver, developer=developer, deployer=deployer, capabilities=registry, insights=insights, profile=profile, researcher=researcher, evolution=evolution, training=training, reminders=reminders, exchange=lambda: resp.history[-2:], memory=memory)
     speaker = Speaker(am)
     speaker.set_persona(PERSONAS[start])
     speaker.warm(PERSONAS.values())        # pre-load both voices: switching Vicktor <-> Doom is instant

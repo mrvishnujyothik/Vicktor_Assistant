@@ -945,7 +945,7 @@ class Assistant:
         self.sm.go("TASK_EXECUTION", act.kind)
         result = self.automation.execute(act)
         self._emit("action", kind=act.kind, describe=act.describe, result=result)
-        if act.kind in ("agent_task", "self_improve", "daie_develop") and result.startswith("On it"):
+        if act.kind in ("agent_task", "self_improve", "daie_develop", "daie_test", "daie_deploy") and result.startswith("On it"):
             self._emit("task", value={"status": "running", "text": act.params.get("task") or act.params.get("request") or "improving myself"})
         if act.kind in ("learn", "forget") and hasattr(self.responder, "warm"):
             threading.Thread(target=self.responder.warm, daemon=True).start()      # new lessons = new instructions: re-prime

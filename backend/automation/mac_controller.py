@@ -30,7 +30,7 @@ class MacController:
     def __init__(self, approved_dirs: Optional[List[Path]] = None, projects: Optional[Dict[str, str]] = None,
                  run: Callable = subprocess.run, apps: Optional[List[str]] = None,
                  on_stop: Optional[Callable[[], None]] = None, now: Callable = dt.datetime.now,
-                 agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, developer=None, training=None, reminders=None, capabilities=None, insights=None, profile=None, researcher=None, evolution=None,
+                 agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, developer=None, deployer=None, training=None, reminders=None, capabilities=None, insights=None, profile=None, researcher=None, evolution=None,
                  exchange: Optional[Callable[[], list]] = None, memory=None, search_dirs: Optional[List[Path]] = None):
         self.approved = [Path(p).expanduser().resolve() for p in (approved_dirs or
                          [HOME / "Documents", HOME / "Desktop", HOME / "Downloads", HOME / "Pictures"])]
@@ -48,6 +48,7 @@ class MacController:
         self.profile = profile
         self.researcher, self.evolution = researcher, evolution
         self.developer = developer
+        self.deployer = deployer
 
     # -- helpers -----------------------------------------------------------
     def installed_apps(self) -> List[str]:
@@ -61,7 +62,7 @@ class MacController:
 
     def protected_reason(self, act) -> Optional[str]:
         """If `act` would quit a protected app, say so now (before any yes/no question is asked)."""
-        if getattr(act, "kind", "") in ("self_improve", "approve_improvement", "daie_develop") and self.improver is not None:
+        if getattr(act, "kind", "") in ("self_improve", "approve_improvement", "daie_develop", "daie_deploy") and self.improver is not None:
             ok, why = self.improver.enabled()                    # do not ask "shall I improve myself?" when the answer would be "I can't"
             return None if ok else "Self-improvement is switched off. " + why
         if getattr(act, "kind", "") not in ("quit_app", "open_app"):
@@ -486,6 +487,28 @@ class MacController:
             return "I'm still working on the previous development run."
         return "On it. I'll build it in a separate copy, run every test, measure it against today's version, and stop. Nothing will be applied."
 
+    def _deploy_step(self, fn, working: str) -> str:
+        if self.deployer is None:
+            return "Deployment isn't set up."
+        done = self.notify or (lambda msg: None)
+        if not self.deployer.start(fn, done):
+            return "I'm still working on the previous upgrade step."
+        return "On it. " + working
+
+    def do_daie_summary(self) -> str:
+        return self.deployer.summary() if self.deployer else "Deployment isn't set up."
+
+    def do_daie_test(self) -> str:
+        return self._deploy_step(self.deployer.test_candidate if self.deployer else None,
+                                 "I'm running every test and measurement on the staged upgrade. It takes a couple of minutes.")
+
+    def do_daie_deploy(self) -> str:
+        return self._deploy_step(self.deployer.deploy if self.deployer else None,
+                                 "I'll check the summary and measurements, leave a known-good tag, apply it, measure the live code, and roll back if it is unsafe.")
+
+    def do_daie_discard(self) -> str:
+        return self.deployer.discard() if self.deployer else "Deployment isn't set up."
+
     def do_daie_plans(self) -> str:
         if self.researcher is None:
             return "Improvement research isn't set up."
@@ -538,6 +561,8 @@ class MacController:
         return self.improver.approve().message if self.improver else "Self-improvement isn't set up."
 
     def do_undo_improvement(self) -> str:
+        if self.deployer is not None:
+            return self.deployer.rollback()
         return self.improver.undo_last().message if self.improver else "Self-improvement isn't set up."
 
     def do_emergency_stop(self) -> str:

@@ -179,9 +179,17 @@ def parse(text: str) -> Optional[Action]:
     if re.match(r"^(?:that (?:was|is|wasn'?t|isn'?t)|you (?:got|were|misunderstood|are)|(?:wrong|incorrect|bad answer|not what i asked)|"
                 r"too (?:slow|long|short|fast)|you (?:keep|always)|that'?s not (?:right|what))\b", t):
         return Action("feedback", SAFE, {"note": t}, "noting that for later")
+    if re.match(r"^(?:show|read|give|tell) (?:me )?(?:the |your )?(?:upgrade|candidate|improvement|deployment) (?:summary|proposal)$|^what (?:are you|do you want) (?:about )?to deploy\b", t):
+        return Action("daie_summary", SAFE, describe="reading the summary of the staged upgrade")
+    if re.match(r"^(?:test|evaluate|measure|check) (?:the |your )?(?:new |staged )?(?:upgrade|candidate|improvement|implementation)$", t):
+        return Action("daie_test", SAFE, describe="measuring the staged upgrade against today's version")
+    if re.match(r"^(?:(?:deploy|install|ship|roll out) (?:the |that |your )?(?:staged |new )?(?:upgrade|candidate|improvement|implementation)|apply (?:the |that )?(?:staged |new )?(?:upgrade|candidate))s?$", t):
+        return Action("daie_deploy", CONFIRM, describe="deploy the staged upgrade (it was measured and shown to you)")
+    if re.match(r"^(?:discard|drop|scrap|reject|throw away) (?:the |that |your )?(?:staged |new )?(?:upgrade|candidate|improvement|implementation)$", t):
+        return Action("daie_discard", CONFIRM, describe="discard the staged upgrade")
     if re.match(r"^(?:approve|apply|accept|merge) (?:the |that |your )?(?:improvement|change|update)s?$", t):
         return Action("approve_improvement", CONFIRM, describe="apply the improvement that was waiting for your approval")
-    if re.match(r"^undo (?:the |your )?(?:last |latest )?(?:improvement|self.?improvement|change)$", t):
+    if re.match(r"^(?:undo|roll ?back|revert) (?:the |your )?(?:last |latest )?(?:improvement|self.?improvement|change|upgrade)$", t):
         return Action("undo_improvement", CONFIRM, describe="undo the last improvement")
     m = re.match(r"^(?:improve|upgrade|fix|enhance|optimi[sz]e|self.?improve)(?: (?:yourself|your ?self|vicktor|doom|the assistant|the voice assistant))?(?: (?:so that|so|by|on|about|in|to|with|:|-))? ?(.*)$", t)
     if m and (re.match(r"^(?:improve|upgrade|fix|enhance|optimi[sz]e|self.?improve) (?:yourself|your ?self|vicktor|doom|the assistant|the voice assistant)\b", t)

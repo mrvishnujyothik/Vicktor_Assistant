@@ -40,7 +40,10 @@ ALLOWED_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash(.venv/bin/pytest
 MAX_FILES, MAX_LINES = 20, 800
 SHARED = (".venv", "data/models")                    # symlinked into the workspace, never part of a change
 NEVER = (".venv", "node_modules", ".git", "data/",    # a change touching these is discarded outright
-         "backend/policy/", "backend/security/audit_logger.py", "tests/test_boundaries.py", "tests/regression/", "tests/test_regression.py", ".github/", "scripts/boundary_check.py")
+         "backend/policy/", "backend/security/audit_logger.py",
+         "backend/system/evaluation.py", "backend/system/deployment.py", "backend/system/evolution.py", "backend/system/daie_state.py",
+         "scripts/eval_bench.py", "scripts/evaluate.py", "scripts/daie.py", "tests/test_phase7_evaluation.py",   # the judge, the audit trail and the limits cannot be edited by what they judge
+ "tests/test_boundaries.py", "tests/regression/", "tests/test_regression.py", ".github/", "scripts/boundary_check.py")
 
 SYSTEM = (
     "You are improving the code of Vicktor, a local voice assistant, on behalf of its owner. Work only inside the "
