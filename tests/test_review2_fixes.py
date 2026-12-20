@@ -313,3 +313,23 @@ def test_the_local_brain_answers_without_claude(monkeypatch):
     r2 = Responder(brain="local")
     r2.backup = type("Gone", (), {"available": lambda self: False})()
     assert r2.use_local_brain() is False and r2.client is None
+
+
+def test_the_local_model_gets_a_short_instruction_and_only_recent_turns(monkeypatch):
+    from backend.intelligence.response_generator import Responder
+    seen = {}
+
+    class Local:
+        def available(self): return True
+        def stream(self, model, system, messages):
+            seen["system"], seen["n"] = system, len(messages)
+            yield "Fine."
+
+    monkeypatch.setenv("VICKTOR_LOCAL_ONLY", "1")
+    r = Responder(brain="local", persona="doom")
+    r.backup, r.backup_name = Local(), "qwen3.5:2b"
+    assert r.use_local_brain()
+    r.history = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"m{i}", "n": i} for i in range(30)]
+    list(r.reply_stream("tell me something about dns"))
+    assert len(seen["system"]) < 500 and "Doom" in seen["system"] and "one or two short sentences" in seen["system"]
+    assert seen["n"] <= 7

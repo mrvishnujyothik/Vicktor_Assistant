@@ -100,6 +100,14 @@ class Responder:
     def uses_claude(self) -> bool:
         return self.client is not None and not self.local_brain
 
+    def _compact_system(self) -> str:
+        """A short instruction for the small local model: who it is, how it sounds, and to keep it brief."""
+        p = self.persona
+        tone = ("Speak like a stern, formal, commanding scientist-king: confident and brief. Refer to yourself as Doom."
+                if p and p.key == "doom" else "Speak like a calm, polite, quietly witty British butler.")
+        return (f"You are {p.label if p else 'Vicktor'}, a voice assistant. Your answer is spoken aloud: plain sentences, no markdown, no lists. "
+                f"Answer in one or two short sentences. {tone} If you do not know something, say so briefly.")
+
     def use_local_brain(self) -> bool:
         """Make the local model the main brain (Claude not used at all). False if the local model is not available."""
         if self.backup is None or not self.backup.available():
@@ -168,15 +176,18 @@ class Responder:
             yield full
             return
         model, system = self._spec(self.persona)
+        if self.local_brain:
+            system = self._compact_system()                 # a 2-billion-parameter model chokes on pages of instructions
         unsure, self.unsure_next = self.unsure_next, False
         ctx = ""
-        if self.context_fn is not None:
+        if self.context_fn is not None and not self.local_brain:
             try:
                 ctx = self.context_fn(text) or ""
             except Exception:
                 ctx = ""
         text = strip_credentials(text)                      # a key spoken or pasted aloud never reaches Claude
-        msgs = self.history + [{"role": "user", "content": ctx + ((UNSURE_TAG + text) if unsure else text), "n": self._seq}]
+        recent = self.history[-6:] if self.local_brain else self.history       # the small model only needs the last few turns
+        msgs = recent + [{"role": "user", "content": ctx + ((UNSURE_TAG + text) if unsure else text), "n": self._seq}]
         stream = getattr(self.client, "stream", None)
         if stream is None:                                  # SDK-style client without streaming support
             full = self._claude(text)
