@@ -158,7 +158,7 @@ class Scheduler:
         level = self.settings.get("level")
         s = self._state()
         ran = ", ".join(f"{k} ({time.strftime('%H:%M', time.localtime(v['at']))})" for k, v in s.get("last_result", {}).items()) or "nothing yet"
-        state = "I am allowed to work while you are idle." if ok else f"I am not working now: {why}."
+        state = "I am allowed to work while you are idle." if ok else f"I am not working now: {why.rstrip('.')}."
         return f"Autonomy level {level}. {state} Recent idle work: {ran}."
 
     def snapshot(self) -> Dict:

@@ -367,7 +367,7 @@ class Detector:
             if not v or v["n"] < 10 or (v["p50"] <= p50_max and v["p95"] <= p95_max):
                 continue
             slow = [x for x in self.t.latency_values(stage, since) if x > p95_max]
-            out.append(Issue(f"performance:{stage}", "performance", f"{label} is slow: median {v['p50']} s, 95th percentile {v['p95']} s", "medium" if v["p50"] > p50_max else "low",
+            out.append(Issue(f"performance:{stage}", "performance", f"{label} {'are' if label.endswith('words') else 'is'} slow: median {v['p50']} s, 95th percentile {v['p95']} s", "medium" if v["p50"] > p50_max else "low",
                              [f"n={v['n']}: p50 {v['p50']} s (limit {p50_max}), p95 {v['p95']} s (limit {p95_max}), p99 {v['p99']} s", f"{len(slow)} samples over {p95_max} s"],
                              "Measured only: the numbers do not say whether it is the model, the load on the Mac, or a long input.",
                              "Time the sub-steps, then act on the largest (model size, warm start, shorter input).", f"{label} within its limits.", cost=3, occurrences=max(1, int(len(slow))), risk=1,

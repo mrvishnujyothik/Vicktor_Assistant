@@ -97,7 +97,7 @@ function LatencyCard({ view }: { view: ViewState }) {
   const rows: [string, string][] = [["first_audio", "First audio (target 1.5 s)"], ["claude_first", "Claude first words"], ["stt", "Speech recognition"]];
   return (
     <section className="card">
-      <h3>Latency <span className="muted small">(measured)</span></h3>
+      <h3>Latency <span className="muted small">(since this start)</span></h3>
       {!m || Object.keys(m.stages).length === 0 ? <p className="muted">No samples yet — talk to it.</p> : (
         <dl>
           {rows.filter(([k]) => m.stages[k]).map(([k, label]) => (
@@ -167,7 +167,7 @@ export function Panels({ view, onPick }: { view: ViewState; onPick: (t: string) 
             <dl>
               <dt>Your voice</dt><dd className={p.audio_leaves_mac ? "warn" : ""}>{p.audio_leaves_mac ? `Cloud processing ON: ${p.cloud_audio_providers?.join(", ")}` : "Stays on this Mac"}</dd>
               <dt>Your words (text)</dt><dd>{p.text_to ? `Sent to ${p.text_to}` : "Not sent anywhere"}</dd>
-              <dt>Claude today</dt><dd>{Number(u?.requests ?? 0)} request{Number(u?.requests ?? 0) === 1 ? "" : "s"}{lim ? ` of ${lim}` : " (no limit set)"}</dd>
+              <dt title="Counted since midnight. The self-review in chat covers the last 24 hours, so the two can differ.">Claude today</dt><dd>{Number(u?.requests ?? 0)} request{Number(u?.requests ?? 0) === 1 ? "" : "s"}{lim ? ` of ${lim}` : " (no limit set)"}</dd>
             </dl>
           );
         })()}
@@ -175,7 +175,8 @@ export function Panels({ view, onPick }: { view: ViewState; onPick: (t: string) 
       <AudioCard a={view.audio} off={off} muted={view.muted} />
       <section className="card">
         <h3>Talk-over</h3>
-        <p className="small" title="Whether you can interrupt by speaking while it talks">{off ? unk : d.duplex ? "On — you can interrupt" : "Off — mic muted while it speaks (separate speaker would echo)"}</p>
+        <dl><dt>Interrupting</dt><dd>{off ? unk : d.duplex === undefined ? "Unknown" : d.duplex ? "On" : "Off"}</dd></dl>
+        <p className="muted small">On: speak over a reply to interrupt it. Off: the mic pauses while it speaks, so a separate speaker doesn't echo into it.</p>
       </section>
       <section className="card">
         <h3>Identity</h3>

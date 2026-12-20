@@ -40,6 +40,11 @@ _NAMES = {
 }
 
 
+# A sentence that REPORTS something ("I knew it switched to Victor", "she said Doom") mentions the name; it does not call it.
+# A comma before the name ("How are you, Doom?") or an imperative ("Switch to Vicktor.") still addresses it.
+_NARRATIVE = re.compile(r"\b(?:knew|thought|said|says|told|heard|saw|noticed|think|guess|know|wonder|was|were|had|switched|changed|went|moved|called|named)\b")
+
+
 def match_persona(text: str):
     """Return (command_remainder, score, persona_key) if the utterance starts with a persona's name
     ('Vicktor', 'Doom', 'Doctor Doom'), optionally after 'hey/ok'; else None."""
@@ -62,6 +67,8 @@ def match_persona(text: str):
     for i, w in enumerate(words):
         if i == 0 or not (i == len(words) - 1 or re.search(re.escape(w) + r"\s*[,.!?]", text.lower())):
             continue                      # the name must end the sentence or be set off by punctuation
+        if _NARRATIVE.search(" ".join(words[:i])) and not re.search(r",\s*" + re.escape(w), text.lower()):
+            continue                      # a report that names someone is not a call
         for key, (aliases, th) in _NAMES.items():
             score = 1.0 if w in aliases else _sim(w, key)
             if score >= max(th, 0.85):

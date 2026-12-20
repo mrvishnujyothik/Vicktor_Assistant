@@ -23,7 +23,7 @@ class Insights:
         fa, stt, cl = (self.t.latency(s, since) for s in ("first_audio", "stt", "claude_first"))
         acts = self.t.events("action", since)
         failed = sum(1 for e in acts if e["outcome"] == "failed")
-        span = "today" if days <= 1 else f"over the last {int(days)} days"
+        span = "in the last 24 hours" if days <= 1 else f"over the last {int(days)} days"
         if len(heard) < MIN_FOR_REPORT and not fa:
             return (f"I don't have enough recorded {span} to judge my performance yet: {len(heard)} things said to me and "
                     f"{fa['n'] if fa else 0} timed replies.\n" + self.b.text())

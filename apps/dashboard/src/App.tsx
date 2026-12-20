@@ -129,6 +129,7 @@ export function App() {
       : noSpk ? { bad: false, text: "No speaker available — my answers appear here as text (and as macOS notifications).", retry: false }
       : stuck ? { bad: false, text: "Still starting after 20 s. Check the terminal for errors (a voice or model may be failing to load).", retry: true } : null;
 
+  const shown: AssistantState = view.muted && view.state !== "starting" ? "muted" : view.state;      // a muted mic is never "listening"
   return (
     <div className={`app${offline ? " offline" : ""}`} data-persona={view.persona}>
       <header>
@@ -157,9 +158,9 @@ export function App() {
 
       <main>
         <section className="stage">
-          <Orb meter={meter} state={view.state} persona={view.persona} offline={offline} dark={dark} />
-          <div className={`status s-${offline ? "offline" : view.state}`} aria-live="polite">{offline ? OFFLINE_LABEL[view.persona] : LABEL[view.persona][view.state]}</div>
-          <div className="hint">{offline ? "Controls are unavailable until the connection is back." : HINT[view.state]}</div>
+          <Orb meter={meter} state={shown} persona={view.persona} offline={offline} dark={dark} />
+          <div className={`status s-${offline ? "offline" : shown}`} aria-live="polite">{offline ? OFFLINE_LABEL[view.persona] : LABEL[view.persona][shown]}</div>
+          <div className="hint">{offline ? "Controls are unavailable until the connection is back." : HINT[shown]}</div>
           <div className="controls">
             <button className={`btn ${view.muted ? "warnbtn" : "ghost"}`} onClick={mute} disabled={offline} aria-label={view.muted ? "Unmute mic" : "Mute mic"}
                     aria-keyshortcuts="M" aria-pressed={view.muted} title={offline ? "Not connected" : "Shortcut: M"}>

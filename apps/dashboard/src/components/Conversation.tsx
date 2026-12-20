@@ -26,7 +26,7 @@ function toRows(entries: Entry[], showIgnored: boolean): Row[] {
 }
 
 function MatchBadge({ score, threshold }: { score: number; threshold?: number }) {
-  if (score <= 0) return null;
+  if (score <= 0) return <span className="chip" title="No voice match score was recorded for this line.">no match recorded</span>;
   const th = threshold ?? 0.4;
   const tone = score >= th ? "good" : score >= th - 0.1 ? "near" : "low";
   return (

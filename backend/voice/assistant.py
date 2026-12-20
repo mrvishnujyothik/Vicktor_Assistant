@@ -774,11 +774,16 @@ class Assistant:
             self._timer = None
         self._held = ""
 
+    CLEAR_MARGIN = 0.15                       # a continuation this far above the unsure line clears doubt carried from a held fragment
+
     def _respond_or_hold(self, command: str, h) -> None:
         full = (self._held + " " + command).strip() if (self._held and not h.woke) else command
         if self._held and not h.woke:
             self._emit("hold", outcome="merged", window=self.merge_s)      # evidence for the merge-window adjustment
-        self._doubt = (self._doubt and bool(self._held) and not h.woke) or (not h.typed and getattr(h, "stt_conf", 1.0) < self.unsure_below)
+        carried = self._doubt and bool(self._held) and not h.woke
+        if carried and not h.typed and getattr(h, "stt_conf", 0.0) >= self.unsure_below + self.CLEAR_MARGIN:
+            carried = False                   # the clear second half completes the thought: do not nag about the first half
+        self._doubt = carried or (not h.typed and getattr(h, "stt_conf", 1.0) < self.unsure_below)
         self._cancel_held()
         # judge completeness from the *transcript as spoken* (Whisper adds . ? ! when a sentence is finished);
         # the wake-word matcher strips punctuation from `command`.
@@ -823,6 +828,7 @@ class Assistant:
     def _respond(self, command: str, unsure: bool = False) -> None:
         """Answer without blocking the ears: sentences are spoken as they arrive, a short filler covers slow
         thinking, and a newer utterance (or you talking over it) cancels this answer."""
+        self._doubt = False                                    # consumed: a later, clear line must not inherit it
         if unsure:
             if self._clarify_streak >= 2:                      # already asked twice running: asking a third time is nagging
                 self._emit("note", text="Still not sure what I heard, so I'm not asking again. Say it again when you're ready.", level="info")

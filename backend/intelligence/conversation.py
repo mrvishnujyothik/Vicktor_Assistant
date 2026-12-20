@@ -265,9 +265,14 @@ class ConversationState:
         words = re.sub(r"[^\w\s'-]", "", text).split()
         return " ".join(words[:9]) or "conversation"
 
+    TOPIC_IDLE_S = 600.0                    # a topic nobody has touched for ten minutes is over
+
     def user_turn(self, c: Cleaned) -> None:
         with self.lock:
             now = self.clock()
+            cur_ = self.topic
+            if cur_ is not None and self.turns and now - self.turns[-1][2] > self.TOPIC_IDLE_S and c.kind != "resume":
+                self.topics.remove(cur_)        # the old topic must not describe a new conversation
             self.last = c
             if c.text:
                 self.turns.append(("user", c.text, now))
