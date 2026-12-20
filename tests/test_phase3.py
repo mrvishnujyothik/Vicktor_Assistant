@@ -141,7 +141,7 @@ def test_real_synth_produces_audio():
 
 def test_doom_persona_replies():
     r = Responder(client=None, now=NOW, persona="doom")
-    assert r.local("what time is it") == "Doom permits you to know the hour. It is 3:05 PM."
+    assert r.local("what time is it") == "It is 3:05 PM."
     assert "Doom" in r.reply("explain relativity")  # no key -> in-character fallback
     assert r.phrase("ready", "x") == "Doom is ready."
     assert Responder(client=None, now=NOW).phrase("ready", "x") == "x"

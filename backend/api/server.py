@@ -30,6 +30,11 @@ class Controller(Protocol):
     def ui_mute(self, muted: bool) -> None: ...
     def ui_confirm(self, ok: bool) -> None: ...
     def ui_text(self, text: str) -> None: ...
+    def ui_set_barge_in(self, on: bool) -> None: ...
+
+
+class TalkoverBody(BaseModel):
+    on: bool
 
 
 class AudioSelectBody(BaseModel):
@@ -172,6 +177,14 @@ def create_app(bus: EventBus, controller: Controller, token: str, dist: Path = D
     def stop():
         controller.ui_stop()
         return {"ok": True}
+
+    @app.post("/api/talkover", dependencies=[Depends(auth)])
+    def talkover(b: TalkoverBody):
+        """Whether speaking over a reply interrupts it."""
+        if not hasattr(controller, "ui_set_barge_in"):
+            raise HTTPException(404, "not available")
+        controller.ui_set_barge_in(b.on)
+        return {"ok": True, "on": b.on}
 
     @app.post("/api/mute", dependencies=[Depends(auth)])
     def mute(b: MuteBody):

@@ -118,8 +118,9 @@ def default_capabilities(root: Path = ROOT, config: Optional[dict] = None, extra
 
 class Registry:
     def __init__(self, capabilities: List[Capability], state_file: Path, clock: Callable[[], float] = time.time,
-                 measurements: Optional[Callable[[], Dict[str, str]]] = None):
+                 measurements: Optional[Callable[[], Dict[str, str]]] = None, settings: Optional[Callable[[], str]] = None):
         self.caps = capabilities
+        self.settings = settings or (lambda: "")
         self.state_file = Path(state_file)
         self.clock = clock
         self.measurements = measurements or (lambda: {})
@@ -189,4 +190,5 @@ class Registry:
         yes = ", ".join(s.cap.name.lower() for s in st if s.status == "available")
         no = ", ".join(s.cap.name.lower() for s in st if s.status in ("unavailable", "planned"))
         return (f" Facts about your own abilities (checked by the program; trust them over guesses): you really can: {yes}. "
-                f"You cannot: {no}. If asked about something not listed, say you are not sure instead of claiming it.")
+                f"You cannot: {no}. If asked about something not listed, say you are not sure instead of claiming it."
+                + (f" Your current settings, read live from the program (quote these exactly; you CAN see them): {self.settings()}" if self.settings() else ""))

@@ -117,3 +117,120 @@ def test_other_scripts_get_an_honest_english_only_reply(tmp_path):
     a.active_until = 1e6
     a.handle(dataclasses.replace(H("नमस्ते आप कैसे हैं"), typed=True))
     assert any("only understand English" in s for s in spk.said)
+
+
+# ---------------------------------------------------------------- third round: waits, fragments, Doom's answers, live settings, talk-over
+def test_unfinished_sentences_wait_but_finished_ones_do_not(tmp_path):
+    t = [0.0]
+    a, spk, mac = build(tmp_path, t)
+    for text in ("I want you to always", "so what I was saying is", "and then...", "well\u2026", "I was thinking about the plan,", "keep answers short and"):
+        assert a._unfinished(text), text
+    for text in ("What time is it?", "Open Safari.", "Thanks!", "yes"):
+        assert not a._unfinished(text), text
+
+
+def test_the_shipped_pauses_are_the_longer_ones():
+    import yaml
+    from pathlib import Path
+    cfg = yaml.safe_load((Path(__file__).resolve().parents[1] / "config" / "voice_settings.yaml").read_text())
+    assert cfg["end_silence_ms"] >= 600 and cfg["merge_window_s"] >= 2.0
+
+
+def test_doom_is_told_to_answer_briefly_and_not_open_with_a_flourish():
+    from backend.intelligence.personas import DOOM
+    assert "one or two sentences by default" in DOOM.system and "ceremonial" in DOOM.system
+    assert DOOM.phrases["time"] == "It is {t}." and DOOM.phrases["date"] == "Today is {d}."
+
+
+def test_doom_plain_answers_are_capped_but_detail_requests_are_not():
+    a, spk, spy = talk(Spy(parts=("One point. ", "Second point. ", "Third point. ", "Fourth point. ", "Fifth point.")))
+    a.set_persona("doom")
+    ask(a, spk, "Doom, what is a firewall")
+    for _ in range(100):
+        if "Third point" in _said(spk):
+            break
+        time.sleep(0.02)
+    time.sleep(0.2)
+    said = _said(spk)
+    assert "Third point" in said and "Fourth point" not in said, said
+    a2, spk2, spy2 = talk(Spy(parts=("One point. ", "Second point. ", "Third point. ", "Fourth point. ", "Fifth point.")))
+    a2.set_persona("doom")
+    ask(a2, spk2, "Doom, explain a firewall in detail")
+    for _ in range(100):
+        if "Fifth point" in _said(spk2):
+            break
+        time.sleep(0.02)
+    assert "Fifth point" in _said(spk2)
+
+
+def test_doom_is_given_the_live_settings_to_quote(tmp_path):
+    from backend.system.capabilities import Registry
+    reg = Registry([], tmp_path / "c.json", settings=lambda: "end-of-speech pause 700 ms; unfinished-sentence wait 2.0 s")
+    block = reg.prompt_block()
+    assert "read live from the program" in block and "700 ms" in block and "you CAN see them" in block
+    assert "read live" not in Registry([], tmp_path / "d.json").prompt_block()
+
+
+def test_adapter_default_follows_the_config_value(tmp_path):
+    from backend.system.adaptation import Adapter
+    from backend.system.daie_state import DaieSettings
+    from backend.system.evolution import EvolutionLog
+    from backend.system.telemetry import Telemetry
+    ad = Adapter(Telemetry(tmp_path / "t.db"), DaieSettings(tmp_path / "s.json"), EvolutionLog(tmp_path / "e.jsonl"), tmp_path / "a.json",
+                 defaults={"merge_window_s": 2.0})
+    assert ad.current("merge_window_s") == 2.0
+
+
+def test_talk_over_can_be_set_from_the_console(tmp_path):
+    from fastapi.testclient import TestClient
+    from backend.api.events import EventBus
+    from backend.api.server import create_app
+    from tests.test_api import TOKEN, Ctl
+    ctl = Ctl()
+    ctl.ui_set_barge_in = lambda on: ctl.calls.append(("barge", on))
+    c = TestClient(create_app(EventBus(), ctl, TOKEN, dist=tmp_path))
+    h = {"X-Vicktor-Token": TOKEN}
+    assert c.post("/api/talkover", json={"on": False}).status_code == 401
+    assert c.post("/api/talkover", json={"on": False}, headers=h).json() == {"ok": True, "on": False}
+    assert ("barge", False) in ctl.calls
+
+
+def test_the_assistant_applies_and_announces_the_talk_over_change(tmp_path):
+    from backend.api.events import EventBus
+    t = [0.0]
+    a, spk, mac = build(tmp_path, t)
+    a.bus = EventBus()
+    a.bus.emit("devices", value={"mic": "m", "duplex": True})
+    a.ui_set_barge_in(False)
+    assert a.barge_in is False and a.bus.state["devices"] == {"mic": "m", "duplex": False}
+
+
+# ---------------------------------------------------------------- plain-code answers and gates (no tokens)
+def test_simple_sums_are_answered_by_code_not_claude():
+    from backend.intelligence.response_generator import Responder
+    r = Responder(client=None, persona="vicktor")
+    assert r.local("what is 2 plus 2") == "4."
+    assert r.local("10 minus 3?") == "7."
+    assert r.local("what's 6 times 7") == "42."
+    assert r.local("9 divided by 4") == "2.25."
+    assert "zero" in r.local("5 divided by 0")
+    assert r.local("explain two plus two in a story") is None
+
+
+def test_a_stock_phrase_at_a_weak_match_is_dropped_even_mid_conversation_but_a_strong_one_is_kept(tmp_path):
+    t = [0.0]
+    a, spk, mac = build(tmp_path, t)
+    a.active_until = 1e6
+    weak = dataclasses.replace(H("Thank you."), speaker_status="uncertain", speaker_score=0.34, woke=False)
+    strong = dataclasses.replace(H("Thank you."), speaker_status="verified", speaker_score=0.8, woke=False)
+    a.handle(weak)
+    assert spk.said == []
+    a.handle(strong)
+    assert spk.said != []
+
+
+def test_the_shipped_daily_claude_cap_is_set():
+    import yaml
+    from pathlib import Path
+    cfg = yaml.safe_load((Path(__file__).resolve().parents[1] / "config" / "voice_settings.yaml").read_text())
+    assert cfg["providers"]["limits"]["claude"] == 50

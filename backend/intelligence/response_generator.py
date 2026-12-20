@@ -37,6 +37,25 @@ SPEECH_NOTE = (" Your input is the owner's speech passed through a speech recogn
 UNSURE_TAG = "[The speech recogniser was unsure about this message and may have misheard it.] "
 
 
+_OPS = {"plus": "+", "minus": "-", "times": "*", "multiplied by": "*", "x": "*", "divided by": "/", "over": "/", "+": "+", "-": "-", "*": "*", "/": "/"}
+_ARITH = re.compile(r"^(?:what(?:'s| is)?\s+|calculate\s+|how much is\s+)?(-?\d+(?:\.\d+)?)\s*(plus|minus|times|multiplied by|divided by|over|x|\+|-|\*|/)\s*(-?\d+(?:\.\d+)?)\s*\??$")
+
+
+def _arithmetic(t: str) -> Optional[str]:
+    """Two-number sums answered by plain code (no model, no tokens). Anything longer or odder goes to Claude."""
+    m = _ARITH.match(t.strip())
+    if not m:
+        return None
+    a, op, b = float(m.group(1)), _OPS[m.group(2)], float(m.group(3))
+    if op == "/" and b == 0:
+        return "That can't be divided by zero."
+    r = {"+": a + b, "-": a - b, "*": a * b, "/": a / b}[op]
+    if abs(r) > 1e15:
+        return None
+    text = str(int(r)) if r == int(r) else f"{r:.4f}".rstrip("0").rstrip(".")
+    return f"{text}."
+
+
 class Responder:
     def __init__(self, model: str = "claude-haiku-5-5", client=None, now: Callable = dt.datetime.now,
                  persona: Optional[str] = None, persona_models: Optional[Dict[str, str]] = None,
@@ -91,6 +110,9 @@ class Responder:
         n = self.now()
         if not t:
             return self.phrase("empty", "Yes? I'm listening.")
+        calc = _arithmetic(t)
+        if calc is not None:
+            return calc
         if re.search(r"\bwhat('?s| is) the time\b|\bwhat time\b|\bcurrent time\b", t):
             return self.phrase("time", "It's {t}.", t=n.strftime("%-I:%M %p"))
         if re.search(r"\b(what('?s| is) (the )?(date|day)|today'?s date|what day)\b", t):

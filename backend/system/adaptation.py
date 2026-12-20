@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-TUNABLES = {"merge_window_s": {"lo": 0.5, "hi": 2.0, "step": 0.3, "default": 1.0}}
+TUNABLES = {"merge_window_s": {"lo": 0.5, "hi": 3.0, "step": 0.3, "default": 1.0}}      # "default" is only a fallback: boot passes the config value
 FORBIDDEN_WORDS = ("speaker", "threshold", "wake", "policy", "kill", "approval", "audit", "limit", "level", "auto_", "token", "key")
 LATE_S = 4.0          # a continuation this soon after an early answer means the window was too short
 MIN_HOLDS = 10        # evidence needed before proposing anything
@@ -33,8 +33,10 @@ class Proposal:
 
 
 class Adapter:
-    def __init__(self, telemetry, settings, evolution, path: Path, clock: Callable[[], float] = time.time):
+    def __init__(self, telemetry, settings, evolution, path: Path, clock: Callable[[], float] = time.time,
+                 defaults: Optional[Dict[str, float]] = None):
         self.t, self.settings, self.evolution, self.path, self.clock = telemetry, settings, evolution, Path(path), clock
+        self.defaults = defaults or {}                  # the values in the config file, so "back to default" means what you wrote there
         self.live: Optional[Callable[[str, float], None]] = None      # the running assistant, so a change takes effect now
 
     # ------------------------------------------------------------------ state
@@ -63,7 +65,10 @@ class Adapter:
         return {k: v for k, v in self._state()["overlay"].items() if k in TUNABLES}
 
     def current(self, key: str) -> float:
-        return float(self.overlay().get(key, TUNABLES[key]["default"]))
+        return float(self.overlay().get(key, self._default(key)))
+
+    def _default(self, key: str) -> float:
+        return float(self.defaults.get(key, TUNABLES[key]["default"]))
 
     # ------------------------------------------------------------------ evidence
     def evidence(self, since: float = 0.0, until: float = 1e18) -> Dict:
@@ -143,7 +148,7 @@ class Adapter:
             return "There is no adjustment to undo."
         e = live[-1]
         e["status"], e["reverted_at"] = "reverted", self.clock()
-        if e["old"] == TUNABLES[e["key"]]["default"]:
+        if e["old"] == self._default(e["key"]):
             s["overlay"].pop(e["key"], None)
         else:
             s["overlay"][e["key"]] = e["old"]

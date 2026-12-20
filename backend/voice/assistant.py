@@ -57,7 +57,11 @@ SWITCH = re.compile(r"^(?:(?:please|let(?:'s| us|s)|can you|could you|i(?:'d| wo
                     r"i (?:need|want)|give me|let me have|bring me|"
                     r"(?:talk|speak) (?:to|with)|put on|bring (?:in|up)|get me|call(?: in)?|activate|open|launch|start|use|summon|wake) "
                     r"(?:the |up )?" + _NAME + r"(?: mode| voice| assistant)?\b\s*(.*)$")
-TRAILING = re.compile(r"(\b(and|so|but|because|then|also|or|like|um|uh|well|plus|if|when|that|which|to|with|the|a|my|i)\s*)$")
+TRAILING = re.compile(r"(\b(and|so|but|because|then|also|or|like|um|uh|well|plus|if|when|that|which|to|with|the|a|my|i|"
+                      r"always|never|actually|maybe|about|for|of|is|are|can|will|would|should|could|not)\s*)$")
+DETAIL = re.compile(r"\b(explain|in detail|detailed|step by step|steps|walk me through|list|write|draft|code|script|essay|compare|analy[sz]e|"
+                    r"tell me about|teach|plan|roadmap|summari[sz]e|how (?:do|can|to|would)|why)\b")
+DOOM_DEFAULT_CAP = 3                                    # sentences spoken for a plain question; detail requests are never cut
 QUIET_WORDS = re.compile(r"(\bdon'?t (talk|speak|say anything|respond|answer)|\bdo not (talk|speak|respond|answer)|\bstay (quiet|silent)|"
                          r"\b(be|go) (quiet|silent)\b.*\buntil|\buntil i call|\bmute yourself|\bsilent mode)")
 SLEEP_WORDS = re.compile(r"\b(that'?s all|goodbye|good bye|go to sleep)\b|^(?:please )?(?:go away|hide yourself|(?:close|quit|exit|dismiss) (?:the |this )?(?:bot|assistant|vicktor|doom))\W*$")
@@ -232,6 +236,14 @@ class Assistant:
             self.automation.agent.cancel()
         self._state("standby")
 
+    def ui_set_barge_in(self, on: bool) -> None:
+        """Talk-over: True = you can interrupt a reply by speaking. (With a separate speaker its own voice can echo into the mic.)"""
+        self.barge_in = bool(on)
+        if self.bus is not None:
+            cur = dict(self.bus.state.get("devices") or {})
+            cur["duplex"] = self.barge_in
+            self._emit("devices", value=cur)
+
     def ui_mute(self, muted: bool) -> None:
         self.mic_muted = bool(muted)
         self._emit("muted", value=self.mic_muted)
@@ -347,7 +359,8 @@ class Assistant:
         in_conversation = now < self.active_until
         owner_like = bool(h.speaker) or h.speaker_status in ("verified", "uncertain", "too_short") or \
             (h.speaker_status == "unknown" and self.conv_accept <= h.speaker_score < self.unknown_below)
-        if (not h.typed and not h.woke and not (in_conversation and owner_like)       # mid-conversation, your words are never "junk"
+        weak_stock = is_hallucination(h.text) and h.speaker_status != "verified" and h.speaker_score < self.confirm_min   # "Thank you." that did not pass the voice check is a phantom
+        if (not h.typed and not h.woke and not (in_conversation and owner_like and not weak_stock)       # mid-conversation, your words are never "junk"
                 and not STRICT_STOP.match(re.sub(r"[^\w\s']", " ", h.text.lower()).strip())
                 and (is_hallucination(h.text) or internally_repeated(h.text) or self.repeats.repeated(h.text))):
             return                                   # made-up phrase, a loop, or a TV repeating itself: not speech to us
@@ -800,7 +813,11 @@ class Assistant:
     # -- long utterances: a pause in the middle of a thought should not trigger an answer ------------
     def _unfinished(self, text: str) -> bool:
         t = text.strip()
-        if not t or re.search(r"[.?!]['\")]*$", t):
+        if not t:
+            return False
+        if re.search(r"(?:\.\.\.|…|[-–—,;:])['\")]*$", t):
+            return True                                       # a trailing "..." or comma means you are not done
+        if re.search(r"[.?!]['\")]*$", t):
             return False
         return len(t.split()) >= 5 or bool(TRAILING.search(t.lower()))
 
@@ -913,7 +930,8 @@ class Assistant:
             self.memory.observe(command)                        # background, only when you are quiet; never on the speaking path
         routed: list = []
         norm_cmd = re.sub(r"\s+", " ", re.sub(r"[^\w\s']", " ", command.lower())).strip()
-        cap = sentence_cap(command)                                  # "in one sentence" is a limit, not a hint
+        cap = sentence_cap(command) or (DOOM_DEFAULT_CAP if self.persona_key == "doom" and not DETAIL.search(command.lower()) else 0)
+        # "in one sentence" is a limit, not a hint; Doom's plain answers are short unless you ask for detail
         stream = (self.responder.reply_stream(command) if hasattr(self.responder, "reply_stream")
                   else iter([self.responder.reply(command)]))
         q: "queue.Queue" = queue.Queue()
@@ -935,8 +953,14 @@ class Assistant:
                         continue
                     if routed:
                         continue                                       # ignore any chatter after the action line
+                    parts = split_sentences(sent)
+                    if cap and sent_count + len(parts) > cap:          # a chunk can hold several sentences: keep only what fits
+                        keep = " ".join(parts[:max(0, cap - sent_count)]).strip()
+                        if keep:
+                            q.put(keep)
+                        break
                     q.put(sent)
-                    sent_count += len(split_sentences(sent))
+                    sent_count += len(parts)
             except Exception as e:
                 q.put(f"Something went wrong: {type(e).__name__}.")
             finally:

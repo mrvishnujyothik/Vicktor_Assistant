@@ -43,7 +43,7 @@ def test_hello_doom_wakes_doom_and_conversation_continues_without_wake_word():
     assert a.persona_key == "doom" and spk.said[-1][0] == "doom"
     n = len(spk.said)
     a.handle(H("what time is it"))                                   # no wake word needed once called
-    assert len(spk.said) == n + 1 and "Doom permits" in spk.said[-1][1]
+    assert len(spk.said) == n + 1 and "It is " in spk.said[-1][1] and "Doom permits" not in spk.said[-1][1]
 
 
 def test_hello_with_a_command_runs_it():

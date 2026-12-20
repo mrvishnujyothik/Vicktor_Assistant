@@ -41,6 +41,7 @@ export const api = {
   persona: (key: "vicktor" | "doom") => post("/api/persona", { key }),
   stop: () => post("/api/stop"),
   mute: (muted: boolean) => post("/api/mute", { muted }),
+  talkOver: (on: boolean) => post("/api/talkover", { on }),
   confirm: (ok: boolean) => post("/api/confirm", { ok }),
   say: (text: string) => post("/api/say", { text }),
 };

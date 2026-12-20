@@ -88,7 +88,7 @@ def test_wake_name_selects_voice_and_wording():
     a.handle(H("Doom what time is it"))
     a.handle(H("Vicktor what time is it"))
     assert spk.said == [("vicktor", "Certainly. It's 3:05 PM."),
-                        ("doom", "Doom permits you to know the hour. It is 3:05 PM."),
+                        ("doom", "It is 3:05 PM."),
                         ("vicktor", "Certainly. It's 3:05 PM.")]
 
 

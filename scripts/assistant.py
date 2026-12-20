@@ -117,7 +117,8 @@ def main():
     evaluator = Evaluator(root_, root_ / "data" / "eval")
     developer = Developer(researcher, improver, evaluator, backlog, evolution, daie_usage, daie_settings)
     deployer = Deployer(improver, evaluator, backlog, evolution, root_ / "data" / "deploy_state.json")
-    adapter = Adapter(telemetry, daie_settings, evolution, root_ / "data" / "adaptations.json")
+    adapter = Adapter(telemetry, daie_settings, evolution, root_ / "data" / "adaptations.json",
+                      defaults={"merge_window_s": float(am.config.get("merge_window_s", 2.0))})
     if not safe_mode:                                   # safe mode runs the config file as written, with no tuned values
         am.config.update(adapter.overlay())
     for line in adapter.review():                       # did the last adjustment help? undo it if it made things worse
@@ -181,13 +182,20 @@ def main():
         if st.get("first_audio"):
             out["tts"] = f"first sound median {st['first_audio']['p50']} s over {st['first_audio']['n']} replies"
         return out
+    def _live_settings() -> str:
+        merge = adapter.current("merge_window_s")
+        return (f"end-of-speech pause {int(am.config.get('end_silence_ms', 700))} ms (how long silence must last before a sentence counts as finished); "
+                f"unfinished-sentence wait {merge} s (extra time given when a sentence sounds unfinished, so it can be joined with the next piece); "
+                f"talk-over (interrupting a reply by speaking) {'on' if am.config.get('barge_in', 'auto') in ('auto', True) else 'off'}; "
+                f"voice-match threshold {am.config.get('speaker_threshold', 0.4)}; Doom answers in one or two sentences unless asked for detail. "
+                "To change the pauses, the owner edits config/voice_settings.yaml (end_silence_ms, merge_window_s) and restarts, or says 'what would you adjust'.")
     registry = Registry(default_capabilities(root_dir, am.config, extra={
         "ollama": lambda: (live["backup_ok"], "Ollama or its model isn't running"),
         "hindsight": _hindsight_up if hs_url else (lambda: (False, "not configured")),
         "boundaries": lambda: (boundary.state.ok, boundary.reason or "policy not verified"),
         "self_improve": lambda: (boundary.daie_enabled, boundary.reason),
         "voice_id": lambda: (__import__("importlib").util.find_spec("speechbrain") is not None and any((root_dir / "data" / "profiles").glob("*.vprof")), "no voice profile enrolled"),
-    }), root_dir / "data" / "capabilities.json", measurements=_measure)
+    }), root_dir / "data" / "capabilities.json", measurements=_measure, settings=_live_settings)
     resp = Responder(am.config.get("claude_model", "claude-haiku-5-5"), persona=start, self_knowledge=registry.prompt_block,
                      persona_models={"doom": am.config["doom_model"]} if am.config.get("doom_model") else None,
                      address_as=am.config.get("address_as"), address_every=int(am.config.get("address_every", 10)), brain=am.config.get("brain", "auto"),
@@ -239,7 +247,11 @@ def main():
     if bus is not None:
         bus.subscribe(scheduler.on_event)
     scheduler.start()
-    adapter.live = lambda key, value: setattr(asst, "merge_s", float(value)) if key == "merge_window_s" else None      # takes effect now
+    def _live_change(key, value):
+        if key == "merge_window_s":
+            asst.merge_s = float(value)
+            threading.Thread(target=resp.warm, daemon=True).start()          # Doom's instructions carry the live value
+    adapter.live = _live_change                                                  # takes effect now
     ReminderScheduler(reminders, asst.reminder_due).start()          # spoken or shown when a reminder you set comes due
     if bus is not None:
         token = load_or_create(root_dir / "data" / "ui_token")     # stable across restarts

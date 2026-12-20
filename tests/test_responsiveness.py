@@ -204,7 +204,7 @@ def test_smooth_switching_by_command_with_and_without_a_question():
         a.handle(H(phrase))
         assert a.persona_key == "vicktor", phrase
     a.handle(H("Doom what time is it?"))                                    # name alone also switches
-    assert a.persona_key == "doom" and "Doom permits" in spk.said[-1][1]
+    assert a.persona_key == "doom" and "It is " in spk.said[-1][1]
 
 
 def test_borderline_voice_is_accepted_while_a_conversation_is_on_but_cannot_start_one_cold():

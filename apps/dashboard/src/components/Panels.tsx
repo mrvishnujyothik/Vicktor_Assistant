@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { postJson } from "../lib/api";
+import { api, postJson } from "../lib/api";
 import { Improvement } from "./Improvement";
 import type { AudioEvent, AudioStatus, ViewState } from "../lib/types";
 
@@ -176,6 +176,9 @@ export function Panels({ view, onPick }: { view: ViewState; onPick: (t: string) 
       <section className="card">
         <h3>Talk-over</h3>
         <dl><dt>Interrupting</dt><dd>{off ? unk : d.duplex === undefined ? "Unknown" : d.duplex ? "On" : "Off"}</dd></dl>
+        {!off && d.duplex !== undefined && (
+          <button className="btn" onClick={() => { void api.talkOver(!d.duplex); }}>{d.duplex ? "Turn off" : "Turn on"}</button>
+        )}
         <p className="muted small">On: speak over a reply to interrupt it. Off: the mic pauses while it speaks, so a separate speaker doesn't echo into it.</p>
       </section>
       <section className="card">

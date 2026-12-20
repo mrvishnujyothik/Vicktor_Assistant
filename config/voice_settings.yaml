@@ -28,10 +28,10 @@ tts_voice: null
 tts_rate_wpm: 185
 barge_in: auto               # auto = full duplex when speaker and mic are the same speakerphone (EMEET): it keeps
                              # listening while it talks and stops the moment you speak. true/false to force.
-end_silence_ms: 380          # how long a pause ends your sentence (lower = snappier, higher = fewer cut-offs)
+end_silence_ms: 700          # how long a pause ends your sentence (lower = snappier, higher = fewer cut-offs). A sentence that sounds unfinished waits longer, see merge_window_s
 start_frames: 2              # 30 ms frames of speech needed to start listening
 barge_confirm_s: 0.3         # you must keep talking this long to interrupt (stops his own echo cutting him off)
-merge_window_s: 1.0          # if you pause mid-thought, wait this long for the rest before answering
+merge_window_s: 2.0          # if you pause mid-thought (a sentence that sounds unfinished), wait this long for the rest before answering
 max_utterance_s: 45          # longest single stretch of speech handled in one go
 filler_delay_s: 1.8          # if the answer takes longer than this, say 'One moment' while it thinks
 strict_activation: true      # silent until you say 'Hello Vicktor' / 'Hello Doom'; a bare 'stop' silences everything again
@@ -72,7 +72,7 @@ providers:
   stt: [faster-whisper]          # ordered: the first is primary, later ones are used only if it fails
   allow_cloud: false             # a provider flagged cloud is never built unless this is true (and the dashboard then says so)
   limits:                        # per-day caps; 0 = unlimited. "claude" counts requests (text only) to Claude.
-    claude: 0
+    claude: 50                   # at most this many Claude requests a day (plain commands, time, date and simple sums never count); after that the local backup brain answers
 
 # If Claude's allowance runs out, keep answering from a small local model (Ollama) instead of going silent. It says so out loud and on screen.
 backup_brain: ollama           # ollama | off
