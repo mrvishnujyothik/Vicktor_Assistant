@@ -109,6 +109,13 @@ def parse(text: str) -> Optional[Action]:
     m = re.match(r"^(?:investigate|research|look into|find out why|find (?:me )?a better|work out why|plan (?:an? )?(?:improvement|fix) (?:for|to))\s*(.*)$", t)
     if m and re.search(r"\b(?:your|you|yourself|iss[- ]?\d+|engine|model|recogni[sz]\w*|response|responses|memory|voice|speech|latency|accura\w+|backlog|issue|problem|weakness)\b", t):
         return Action("daie_research", SAFE, {"ref": m.group(1).strip()[:160]}, "researching an improvement (reading my code, changing nothing)")
+    m = re.match(r"^(?:develop|build|implement|prepare|stage)\s+(?:an?\s+|the\s+|that\s+|your\s+)?(?:improvements?|upgrades?|fix(?:es)?|candidates?|plans?)\b(?:\s+(?:for|of|to))?\s*(.*)$", t)
+    if m and not re.search(r"\b(?:your|you|yourself|iss[- ]?\d+|plan[- ]?\d+|engine|model|recogni[sz]\w*|response|responses|memory|voice|speech|latency|accura\w+|backlog|issue|problem|weakness)\b", t):
+        m = None                                       # "build a plan for my movie" is not about me
+    m = m or re.match(r"^(?:develop|build|implement)\s+(iss[- ]?\d+)$", t)
+    if m:
+        return Action("daie_develop", CONFIRM, {"ref": m.group(1).strip()[:160]},
+                      "build a candidate improvement in a separate copy, measure it, and stop without applying it")
     if re.match(r"^(?:show|list|what are) (?:me )?(?:your |the )?(?:improvement )?(?:plans|proposals)\b|^what (?:do|did) you (?:propose|plan)\b", t):
         return Action("daie_plans", SAFE, describe="listing my improvement plans")
     if re.match(r"^(?:show|tell|give) (?:me )?(?:your |the )?(?:complete |full |whole )?(?:evolution )?(?:history|evolution)\b|^show me what you(?:'ve| have)? improved\b|^what have you improved\b", t):

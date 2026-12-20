@@ -103,19 +103,45 @@ class SelfImprover:
         if p is not None and p.poll() is None:
             p.terminate()
 
-    def improve(self, request: str) -> Outcome:
-        """Blocking version (used by the CLI and the tests)."""
+    def improve(self, request: str, stage_only: bool = False) -> Outcome:
+        """Blocking version (used by the CLI and the tests). stage_only keeps the tested change on its own branch and
+        never merges it: the Phase 6 path, where the evaluator and then you decide."""
         ok, why = self.enabled()
         if not ok:
             return Outcome("blocked", "Self-improvement is switched off. " + why)
         self.busy, self.cancelled = True, False
         try:
-            return self._improve(request)
+            return self._improve(request, stage_only)
         finally:
             self.busy = False
 
-    def approve(self) -> Outcome:
-        """Merge the change that was held back for review."""
+    def pending(self) -> Optional[dict]:
+        """The change waiting on its own branch (held or staged), or None. A record whose branch is gone does not count."""
+        pend = self._read(self.state / "pending.json")
+        if pend and self._git("rev-parse", "--verify", pend.get("branch", "")).returncode == 0:
+            return pend
+        return None
+
+    def worktree_for(self, branch: str) -> Path:
+        return self._worktree_path(branch)
+
+    def discard(self) -> Outcome:
+        """Throw away the waiting change: its worktree and its own self-improve/ branch, nothing else."""
+        pend = self._read(self.state / "pending.json")
+        if not pend:
+            return Outcome("none", "There is no improvement waiting.")
+        branch = pend.get("branch", "")
+        if not branch.startswith("self-improve/"):
+            return Outcome("failed", "That isn't one of my own improvement branches, so I won't delete it.")
+        self._cleanup_worktree(self._worktree_path(branch))
+        self._git("branch", "-q", "-D", branch)
+        self._clear_pending()
+        self._log("discarded", pend.get("request", ""), branch, pend.get("sha", ""), pend.get("files", []))
+        return Outcome("discarded", f"Discarded the waiting improvement: {pend.get('request', '')[:80]}.", branch)
+
+    def approve(self, allow_staged: bool = False) -> Outcome:
+        """Merge the change that was held back for review. A staged change only merges through the deploy step
+        (allow_staged), which checks its evaluation first."""
         ok, why = self.enabled()
         if not ok:
             return Outcome("blocked", "Self-improvement is switched off. " + why)
@@ -123,6 +149,8 @@ class SelfImprover:
         if not pend:
             return Outcome("none", "There is no improvement waiting for approval.")
         branch = pend["branch"]
+        if pend.get("staged") and not allow_staged:
+            return Outcome("held", "That upgrade is only staged. It has to go through the deploy step, which checks its evaluation first.", branch)
         if not self._git("rev-parse", "--verify", branch).returncode == 0:
             self._clear_pending()
             return Outcome("none", "That improvement no longer exists.")
@@ -167,10 +195,12 @@ class SelfImprover:
         on_done(msg)
 
     # ------------------------------------------------------------------ the pipeline
-    def _improve(self, request: str) -> Outcome:
+    def _improve(self, request: str, stage_only: bool = False) -> Outcome:
         request = " ".join(request.split())[:500]
         if not request:
             return Outcome("none", "Tell me what to improve.")
+        if stage_only and self.pending():
+            return Outcome("held", "An upgrade is already waiting. Deploy it or discard it before I stage another.")
         ok, why = self._main_ready()
         if not ok:
             return Outcome("held", why)
@@ -221,6 +251,13 @@ class SelfImprover:
             sha = self._commit(wt, request, summary, files)
             if sha is None:
                 return Outcome("failed", "I couldn't save the change.", branch)
+            if stage_only:
+                keep = True
+                (self.state / "pending.json").write_text(json.dumps(
+                    {"branch": branch, "request": request, "files": files, "held": held, "sha": sha, "staged": True}))
+                self._log("staged", request, branch, sha, files)
+                return Outcome("staged", "The change is built and its own tests pass. It is staged on a branch and nothing has been applied.",
+                               branch, sha, files)
             if held:
                 keep = True
                 (self.state / "pending.json").write_text(json.dumps(

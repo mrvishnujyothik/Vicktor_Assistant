@@ -30,7 +30,7 @@ class MacController:
     def __init__(self, approved_dirs: Optional[List[Path]] = None, projects: Optional[Dict[str, str]] = None,
                  run: Callable = subprocess.run, apps: Optional[List[str]] = None,
                  on_stop: Optional[Callable[[], None]] = None, now: Callable = dt.datetime.now,
-                 agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, training=None, reminders=None, capabilities=None, insights=None, profile=None, researcher=None, evolution=None,
+                 agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, developer=None, training=None, reminders=None, capabilities=None, insights=None, profile=None, researcher=None, evolution=None,
                  exchange: Optional[Callable[[], list]] = None, memory=None, search_dirs: Optional[List[Path]] = None):
         self.approved = [Path(p).expanduser().resolve() for p in (approved_dirs or
                          [HOME / "Documents", HOME / "Desktop", HOME / "Downloads", HOME / "Pictures"])]
@@ -47,6 +47,7 @@ class MacController:
         self.insights = insights
         self.profile = profile
         self.researcher, self.evolution = researcher, evolution
+        self.developer = developer
 
     # -- helpers -----------------------------------------------------------
     def installed_apps(self) -> List[str]:
@@ -60,7 +61,7 @@ class MacController:
 
     def protected_reason(self, act) -> Optional[str]:
         """If `act` would quit a protected app, say so now (before any yes/no question is asked)."""
-        if getattr(act, "kind", "") in ("self_improve", "approve_improvement") and self.improver is not None:
+        if getattr(act, "kind", "") in ("self_improve", "approve_improvement", "daie_develop") and self.improver is not None:
             ok, why = self.improver.enabled()                    # do not ask "shall I improve myself?" when the answer would be "I can't"
             return None if ok else "Self-improvement is switched off. " + why
         if getattr(act, "kind", "") not in ("quit_app", "open_app"):
@@ -476,6 +477,15 @@ class MacController:
             return str(e)
         return plan.text()
 
+    def do_daie_develop(self, ref: str = "") -> str:
+        """Phase 6: build a candidate for a plan in a separate copy and measure it. It is staged, never applied."""
+        if self.developer is None:
+            return "Staged development isn't set up."
+        done = self.notify or (lambda msg: None)
+        if not self.developer.start(ref.strip(), done):
+            return "I'm still working on the previous development run."
+        return "On it. I'll build it in a separate copy, run every test, measure it against today's version, and stop. Nothing will be applied."
+
     def do_daie_plans(self) -> str:
         if self.researcher is None:
             return "Improvement research isn't set up."
@@ -535,6 +545,8 @@ class MacController:
             self.agent.cancel()
         if self.improver is not None:
             self.improver.cancel()
+        if self.developer is not None:
+            self.developer.cancel()
         if self.on_stop:
             self.on_stop()
         return ""
