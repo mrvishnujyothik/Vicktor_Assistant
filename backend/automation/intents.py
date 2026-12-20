@@ -179,6 +179,18 @@ def parse(text: str) -> Optional[Action]:
     if re.match(r"^(?:that (?:was|is|wasn'?t|isn'?t)|you (?:got|were|misunderstood|are)|(?:wrong|incorrect|bad answer|not what i asked)|"
                 r"too (?:slow|long|short|fast)|you (?:keep|always)|that'?s not (?:right|what))\b", t):
         return Action("feedback", SAFE, {"note": t}, "noting that for later")
+    if re.match(r"^(?:(?:show|tell|give) (?:me )?(?:your |the )?(?:self.?improvement|autonomy|improvement) status|what are you working on|are you improving yourself|show (?:me )?(?:the )?daily digest|daily digest)\b", t):
+        return Action("daie_control", SAFE, {"which": "digest" if "digest" in t else "status"}, "reading my self-improvement status")
+    if re.match(r"^what (?:did|have) you (?:do|done) (?:on your own|while i (?:was|am) (?:away|gone|out))|^what did you do while i was (?:away|gone|out)\b", t):
+        return Action("daie_control", SAFE, {"which": "away"}, "reading what I did while you were away")
+    if re.match(r"^(?:stop|pause|halt) (?:the |your )?(?:self.?improvement|improving yourself|autonomy|idle work)$", t):
+        return Action("daie_control", SAFE, {"which": "stop"}, "stopping all self-improvement")
+    if re.match(r"^(?:resume|restart|continue|turn on|enable) (?:the |your )?(?:self.?improvement|improving yourself|autonomy|idle work)$", t):
+        return Action("daie_control", SAFE, {"which": "resume"}, "explaining how to resume self-improvement")
+    m = re.match(r"^(?:set|change|put|lower|raise) (?:your )?(?:autonomy|improvement) level(?: to)? ?(\d)?$", t)
+    if m:
+        return Action("daie_control", SAFE, {"which": "level", "n": int(m.group(1)) if m.group(1) else (-1 if t.startswith("lower") else 0)},
+                      "checking whether that autonomy level is allowed")
     if re.match(r"^(?:what would you adjust|(?:show|propose|suggest) (?:me )?(?:an |the |your )?(?:adjustments?|tuning)|how long do you wait for me)\b", t):
         return Action("daie_adapt", SAFE, {"which": "show"}, "checking whether my waiting time needs adjusting")
     if re.match(r"^(?:apply|make|do) (?:the |that )?(?:adjustment|tuning)$", t):

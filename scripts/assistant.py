@@ -34,6 +34,7 @@ from backend.system.development import Developer  # noqa: E402
 from backend.system.evaluation import Evaluator  # noqa: E402
 from backend.system.deployment import Deployer  # noqa: E402
 from backend.system.adaptation import Adapter  # noqa: E402
+from backend.system.scheduler import Job, Scheduler  # noqa: E402
 from backend.policy.safemode import BootGuard, KillSwitch  # noqa: E402
 from backend.voice.assistant import Assistant  # noqa: E402
 from backend.voice.audio_manager import AudioManager  # noqa: E402
@@ -121,6 +122,41 @@ def main():
         am.config.update(adapter.overlay())
     for line in adapter.review():                       # did the last adjustment help? undo it if it made things worse
         print("ADJUSTMENT REVIEW:", line)
+    st_ = daie_settings
+
+    def _research_idle() -> str:
+        for i in backlog.open_issues():
+            if not researcher.for_issue(i.id):
+                return f"wrote {researcher.plan(i.id).id} for {i.id}"
+        return ""
+
+    def _develop_idle() -> str:
+        for i in backlog.open_issues():
+            if researcher.for_issue(i.id):
+                return developer.develop(i.id, user_initiated=False).message
+        return ""
+
+    def _nightly() -> str:
+        prev = evaluator.load("nightly")
+        now = evaluator.run(root_, "nightly")
+        return "nightly check: " + (Evaluator.compare(prev, now).kind if prev else "first measurement saved")
+
+    def _digest() -> str:
+        return f"wrote {scheduler.write_digest().name}"
+    jobs = [Job("detect", lambda: f"{len(insights.d.run(time.time() - 86400))} issue(s) rechecked", 1800),
+            Job("adjustment_review", lambda: "; ".join(adapter.review()), 3600),
+            Job("adjust", lambda: adapter.apply(user_initiated=False) if adapter.propose() else "", 3600,
+                lambda: (st_.get("level") >= 2 and bool(st_.get("auto_adapt")), "needs level 2 and auto_adapt")),
+            Job("research", _research_idle, 3600, lambda: (st_.get("level") >= 2 and daie_usage.allow("research"), "needs level 2 and allowance")),
+            Job("develop", _develop_idle, 86400, lambda: (st_.get("level") >= 3 and bool(st_.get("auto_develop")) and daie_usage.allow("develop"), "needs level 3, auto_develop and allowance")),
+            Job("nightly_check", _nightly, 86400),
+            Job("digest", _digest, 86400)]
+    scheduler = Scheduler(daie_settings, kill, lambda: safe_mode, lambda: (boundary.daie_enabled, boundary.reason), jobs, evolution,
+                          root_ / "data" / "scheduler.json", root_ / "data" / "digests",
+                          busy=lambda: bool(developer.busy or improver.busy or deployer.busy),
+                          views={"usage": daie_usage.summary,
+                                 "backlog": lambda: {s: sum(1 for i in backlog.open_issues() if i.severity == s) for s in ("critical", "high", "medium", "low", "info")},
+                                 "waiting_upgrade": improver.pending, "adjustments": adapter.history})
     hs_url = str(am.config.get("hindsight_url") or "")
     if hs_url:                                       # Hindsight on top of the old store; the old store stays the fallback
         from backend.memory.hindsight_memory import HindsightMemory
@@ -178,7 +214,7 @@ def main():
     reminders = ReminderStore(root / "data" / "reminders.db")
     search_dirs = [Path(d).expanduser() for d in (am.config.get("file_search_dirs") or [])]
     mac = MacController(search_dirs=search_dirs, projects={"vicktor": str(root), **(am.config.get("projects") or {})}, agent=AgentRunner(),
-                        improver=improver, developer=developer, deployer=deployer, adapter=adapter, capabilities=registry, insights=insights, profile=profile, researcher=researcher, evolution=evolution, training=training, reminders=reminders, exchange=lambda: resp.history[-2:], memory=memory)
+                        improver=improver, developer=developer, deployer=deployer, adapter=adapter, scheduler=scheduler, kill=kill, daie_settings=daie_settings, capabilities=registry, insights=insights, profile=profile, researcher=researcher, evolution=evolution, training=training, reminders=reminders, exchange=lambda: resp.history[-2:], memory=memory)
     speaker = Speaker(am)
     speaker.set_persona(PERSONAS[start])
     speaker.warm(PERSONAS.values())        # pre-load both voices: switching Vicktor <-> Doom is instant
@@ -200,6 +236,9 @@ def main():
                      automation=None if a.no_automation else mac, audit=AuditLog(), bus=bus, memory=memory, metrics=metrics, usage=usage, profile=profile)
     if hasattr(memory, "idle_since"):
         memory.idle_since = asst.idle_for              # Hindsight remembers only while you are quiet
+    if bus is not None:
+        bus.subscribe(scheduler.on_event)
+    scheduler.start()
     adapter.live = lambda key, value: setattr(asst, "merge_s", float(value)) if key == "merge_window_s" else None      # takes effect now
     ReminderScheduler(reminders, asst.reminder_due).start()          # spoken or shown when a reminder you set comes due
     if bus is not None:
@@ -219,7 +258,8 @@ def main():
         bus.emit("audio", value=am.status())
         asst.privacy_fn = lambda: privacy_summary(am.config, resp.brain_name if resp.uses_claude else "nothing (local rules only)", usage)
         bus.emit("privacy", value=asst.privacy_fn())
-        serve(create_app(bus, asst, token, version=ver, memory=memory, metrics=metrics, audio=am), a.ui_port)
+        serve(create_app(bus, asst, token, version=ver, memory=memory, metrics=metrics, audio=am, daie=scheduler.snapshot,
+                         daie_stop=lambda: mac.do_daie_control("stop")), a.ui_port)
         start_system_monitor(bus)
         url = f"http://127.0.0.1:{a.ui_port}/?token={token}"
         print(f"Dashboard: {url}")

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { postJson } from "../lib/api";
+import { Improvement } from "./Improvement";
 import type { AudioEvent, AudioStatus, ViewState } from "../lib/types";
 
 function Meter({ label, value }: { label: string; value: number }) {
@@ -128,6 +129,7 @@ export function Panels({ view, onPick }: { view: ViewState; onPick: (t: string) 
   }
   return (
     <aside className="panels">
+      <Improvement />
       <section className="card">
         <h3>Conversation</h3>
         {off || !view.conv ? <p className="muted">{off ? "Unknown — not connected" : "No conversation yet"}</p> : (

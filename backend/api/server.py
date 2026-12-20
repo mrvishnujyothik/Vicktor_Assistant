@@ -74,7 +74,7 @@ def _origin_ok(origin: Optional[str], host: Optional[str]) -> bool:
 
 
 def create_app(bus: EventBus, controller: Controller, token: str, dist: Path = DIST, version: str = "dev",
-               memory=None, metrics=None, audio=None) -> FastAPI:
+               memory=None, metrics=None, audio=None, daie=None, daie_stop=None) -> FastAPI:
     started = time.time()
     app = FastAPI(title="Vicktor console", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -94,6 +94,18 @@ def create_app(bus: EventBus, controller: Controller, token: str, dist: Path = D
     def get_metrics():
         """Measured latency per stage (p50/p95/p99) against the 1.5 s first-audio target. Empty until real samples exist."""
         return metrics.summary() if metrics is not None else {"stages": {}, "target_first_audio": 1.5, "within_target": None, "errors": [], "recoveries": []}
+
+    @app.get("/api/daie", dependencies=[Depends(auth)])
+    def get_daie():
+        """Real self-improvement state only: settings, gates, jobs, backlog, waiting upgrade, history. Nothing is invented."""
+        return daie() if daie is not None else {"enabled": False}
+
+    @app.post("/api/daie/stop", dependencies=[Depends(auth)])
+    def daie_stop_route():
+        """Stops all self-improvement. There is deliberately no resume route: that needs a person at the keyboard."""
+        if daie_stop is None:
+            raise HTTPException(404, "not available")
+        return {"ok": True, "message": daie_stop()}
 
     @app.get("/api/audio", dependencies=[Depends(auth)])
     def get_audio():

@@ -30,7 +30,7 @@ class MacController:
     def __init__(self, approved_dirs: Optional[List[Path]] = None, projects: Optional[Dict[str, str]] = None,
                  run: Callable = subprocess.run, apps: Optional[List[str]] = None,
                  on_stop: Optional[Callable[[], None]] = None, now: Callable = dt.datetime.now,
-                 agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, developer=None, deployer=None, adapter=None, training=None, reminders=None, capabilities=None, insights=None, profile=None, researcher=None, evolution=None,
+                 agent=None, notify: Optional[Callable[[str], None]] = None, improver=None, developer=None, deployer=None, adapter=None, scheduler=None, kill=None, daie_settings=None, training=None, reminders=None, capabilities=None, insights=None, profile=None, researcher=None, evolution=None,
                  exchange: Optional[Callable[[], list]] = None, memory=None, search_dirs: Optional[List[Path]] = None):
         self.approved = [Path(p).expanduser().resolve() for p in (approved_dirs or
                          [HOME / "Documents", HOME / "Desktop", HOME / "Downloads", HOME / "Pictures"])]
@@ -50,6 +50,7 @@ class MacController:
         self.developer = developer
         self.deployer = deployer
         self.adapter = adapter
+        self.scheduler, self.kill, self.daie_settings = scheduler, kill, daie_settings
 
     # -- helpers -----------------------------------------------------------
     def installed_apps(self) -> List[str]:
@@ -495,6 +496,34 @@ class MacController:
         if not self.deployer.start(fn, done):
             return "I'm still working on the previous upgrade step."
         return "On it. " + working
+
+    def do_daie_control(self, which: str = "status", n: int = 0) -> str:
+        """Controls here can only make me MORE restricted. Resuming or raising a limit is for a person at the keyboard (scripts/daie.py)."""
+        if self.scheduler is None or self.kill is None or self.daie_settings is None:
+            return "Idle self-improvement isn't set up."
+        if which == "digest":
+            return self.scheduler.digest()
+        if which == "away":
+            return self.scheduler.away_summary()
+        if which == "stop":
+            self.kill.engage("stopped by voice")
+            if self.improver is not None:
+                self.improver.cancel()
+            if self.developer is not None:
+                self.developer.cancel()
+            return "Stopped. All self-improvement is off until you run scripts/daie.py release at the keyboard."
+        if which == "resume":
+            return ("I can't resume it myself, and you can't relax a limit through me. At the keyboard run scripts/daie.py release"
+                    if self.kill.is_on() else "Nothing is stopped. " + self.scheduler.status_text())
+        if which == "level":
+            cur = int(self.daie_settings.get("level"))
+            target = cur - 1 if n < 0 else n
+            if target < cur and target >= 1:
+                return self.daie_settings.tighten("level", target) or f"Autonomy level is now {target}."
+            if target == cur:
+                return f"Autonomy level is already {cur}."
+            return f"I can lower my autonomy level but never raise it. To raise it, run scripts/daie.py set level {target} at the keyboard."
+        return self.scheduler.status_text()
 
     def do_daie_adapt(self, which: str = "show") -> str:
         if self.adapter is None:

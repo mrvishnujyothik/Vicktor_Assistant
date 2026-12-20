@@ -55,6 +55,9 @@ class Adapter:
         except OSError:
             pass
 
+    def history(self) -> List[Dict]:
+        return self._state()["history"][-10:]
+
     def overlay(self) -> Dict[str, float]:
         """What start-up applies on top of the config file. Safe mode ignores it."""
         return {k: v for k, v in self._state()["overlay"].items() if k in TUNABLES}

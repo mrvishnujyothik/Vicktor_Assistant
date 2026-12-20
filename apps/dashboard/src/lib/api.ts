@@ -57,3 +57,12 @@ export async function postJson<T = unknown>(path: string, body?: unknown): Promi
     return { ok: false, status: 0, data: null };
   }
 }
+
+export async function getJson<T = unknown>(path: string): Promise<T | null> {
+  try {
+    const r = await fetch(path, { headers: { "X-Vicktor-Token": getToken() }, cache: "no-store" });
+    return r.ok ? ((await r.json()) as T) : null;
+  } catch {
+    return null;
+  }
+}
