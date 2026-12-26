@@ -19,6 +19,21 @@ class Action:
     describe: str = ""
 
 
+# One key press each, matched by exact phrasing only (anything longer goes on to the model). Nothing here types text,
+# presses Return, or closes, sends or deletes anything. Idea from the "instant commands" of walidboulanouar/freefall (MIT).
+_SHORTCUTS = {
+    "scroll_down": r"(?:scroll|page) down(?: a page)?", "scroll_up": r"(?:scroll|page) up(?: a page)?",
+    "zoom_in": r"zoom in", "zoom_out": r"zoom out",
+    "new_tab": r"(?:open (?:a )?)?new tab", "go_back": r"go back(?: a page)?", "go_forward": r"go forward",
+    "reload": r"(?:reload|refresh)(?: (?:the|this) page)?", "find_on_page": r"find on (?:this |the )?page", "undo": r"undo(?: that)?",
+}
+
+
+def _shortcut(t: str):
+    t = re.sub(r"^(?:please |can you |could you )+|(?: please)$", "", t)
+    return next((name for name, pattern in _SHORTCUTS.items() if re.fullmatch(pattern, t)), None)
+
+
 def clean(text: str) -> str:
     return re.sub(r"\s+", " ", _PUNCT.sub(" ", text.lower())).strip()
 
@@ -255,6 +270,9 @@ def parse(text: str) -> Optional[Action]:
         return Action("window", SAFE, {"cmd": "minimize"}, "minimising the window")
     if re.match(r"^(?:full ?screen|enter full ?screen|exit full ?screen|make it full ?screen)$", t):
         return Action("window", SAFE, {"cmd": "fullscreen"}, "toggling full screen")
+    shortcut = _shortcut(t)
+    if shortcut:
+        return Action("shortcut", SAFE, {"name": shortcut}, shortcut.replace("_", " "))
     m = re.match(r"^(next|previous) tab$", t)
     if m:
         return Action("window", SAFE, {"cmd": m.group(1) + "_tab"}, f"going to the {m.group(1)} tab")

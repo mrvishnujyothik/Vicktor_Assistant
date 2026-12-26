@@ -336,6 +336,23 @@ class MacController:
         self._osa(f'tell application "System Events" to keystroke "{esc}"')
         return f"Typed into {front or 'the front app'}."
 
+    # -- instant keyboard shortcuts --------------------------------------------------------------------
+    SHORTCUTS = {   # name -> (AppleScript key press, what to say)
+        "scroll_down": ("key code 121", "Scrolling down."), "scroll_up": ("key code 116", "Scrolling up."),
+        "zoom_in": ('keystroke "=" using command down', "Zooming in."), "zoom_out": ('keystroke "-" using command down', "Zooming out."),
+        "new_tab": ('keystroke "t" using command down', "New tab."), "go_back": ('keystroke "[" using command down', "Going back."),
+        "go_forward": ('keystroke "]" using command down', "Going forward."), "reload": ('keystroke "r" using command down', "Reloading."),
+        "find_on_page": ('keystroke "f" using command down', "Find is open."), "undo": ('keystroke "z" using command down', "Undone."),
+    }
+
+    def do_shortcut(self, name: str) -> str:
+        press, said = self.SHORTCUTS[name]
+        front = self._front_app()
+        if front.lower() in TERMINALS:
+            return f"I won't press keys in {front}."
+        self._osa(f'tell application "System Events" to {press}')
+        return said
+
     # -- shared memory ---------------------------------------------------------------------------------
     def do_reminder_help(self) -> str:
         return "When should I remind you? Say, for example, remind me in twenty minutes to stretch."

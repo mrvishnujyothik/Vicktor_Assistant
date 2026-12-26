@@ -333,3 +333,35 @@ def test_the_local_model_gets_a_short_instruction_and_only_recent_turns(monkeypa
     list(r.reply_stream("tell me something about dns"))
     assert len(seen["system"]) < 500 and "Doom" in seen["system"] and "one or two short sentences" in seen["system"]
     assert seen["n"] <= 7
+
+
+# ---------------------------------------------------------------- instant commands: no model needed
+@pytest.mark.parametrize("said,name", [("scroll down", "scroll_down"), ("Scroll up please", "scroll_up"), ("zoom in", "zoom_in"),
+                                       ("new tab", "new_tab"), ("go back", "go_back"), ("reload the page", "reload"),
+                                       ("find on this page", "find_on_page"), ("undo that", "undo")])
+def test_instant_shortcuts_are_recognised(said, name):
+    from backend.automation.intents import SAFE, parse
+    a = parse(said)
+    assert a and a.kind == "shortcut" and a.params["name"] == name and a.risk == SAFE
+
+
+def test_longer_sentences_are_not_taken_for_shortcuts():
+    from backend.automation.intents import parse
+    for said in ("go back to the inbox and reply", "why did the page scroll down", "find my notes on this page of history",
+                 "undo the last upgrade", "zoom in on the second quarter numbers"):
+        a = parse(said)
+        assert a is None or a.kind != "shortcut", said
+
+
+def test_every_shortcut_has_a_key_press_and_terminals_are_refused(tmp_path):
+    from backend.automation.intents import _SHORTCUTS
+    from backend.automation.mac_controller import MacController
+    assert set(MacController.SHORTCUTS) == set(_SHORTCUTS)
+    assert not any("return" in k.lower() or "key code 36" in k for k, _ in MacController.SHORTCUTS.values())
+    pressed = []
+    mac = MacController.__new__(MacController)
+    mac._osa = pressed.append
+    mac._front_app = lambda: "Terminal"
+    assert "won't" in mac.do_shortcut("undo") and pressed == []
+    mac._front_app = lambda: "Safari"
+    assert mac.do_shortcut("new_tab") == "New tab." and 'keystroke "t"' in pressed[0]
